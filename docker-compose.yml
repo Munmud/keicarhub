@@ -1,0 +1,22 @@
+# Local emulators for Phase 1 ($0 AWS spend — nothing here is deployed).
+# Explicit project name so we never collide with other compose projects in folders named "keicarhub".
+name: keicarhub-local
+# - DynamoDB Local on :8000 (data is in-memory; restarts clean — demo-friendly)
+# - LocalStack (S3 only) on :4566 for photo/condition-report storage emulation
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: keicarhub-dynamodb-local
+    ports:
+      - "8000:8000"
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  localstack:
+    image: localstack/localstack:latest
+    container_name: keicarhub-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      SERVICES: s3
+      AWS_DEFAULT_REGION: ap-northeast-1
+      DEBUG: "0"
