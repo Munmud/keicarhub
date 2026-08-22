@@ -1,0 +1,146 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  keicarhub.com serverless backend.
+
+  Single source of truth for BOTH environments: local (sam local + DynamoDB Local + LocalStack, Stage=local)
+  and production (real AWS, Stage=prod — Phase 2). Adapted from `sam init` hello-world (nodejs22.x).
+
+# More info about Globals: https://github.com/awslabs/serverless-application-model/blob/master/docs/globals.rst
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - x86_64 # revisit arm64 for prod cost (Phase 2) — keep x86_64 for fast, reliable local emulation
+    Timeout: 10
+    MemorySize: 256
+
+Parameters:
+  Stage:
+    Type: String
+    Default: local
+    AllowedValues: [local, prod]
+    Description: local = sam local + emulated AWS (Phase 1, $0 spend) · prod = real AWS (Phase 2+)
+
+Conditions:
+  IsLocal: !Equals [!Ref Stage, local]
+
+Resources:
+  # --- HTTP API (API Gateway v2) ---------------------------------------------
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - http://localhost:5173 # Vite dev server (Phase 2: parameterize with the real domain)
+          - http://127.0.0.1:5173
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, authorization]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50 # abuse guard (Step 110 formalizes limits)
+        ThrottlingRateLimit: 25
+
+  # --- Data layer (single-table DynamoDB + S3 media) --------------------------
+  MainTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub keicarhub-${Stage}-main
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: # single-table skeleton — full design in Section B (Steps 13-15)
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false # enabled for prod in Section S (Step 114)
+
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration: # locked down from day one; served via CloudFront OAC in Phase 2 (Step 112)
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # --- Auth (placeholder; real Cognito replaces the local mock issuer in Phase 2) ---
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub keicarhub-${Stage}-users
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      # User pool client + staff group added in Section C (todo.md Step 21).
+      # Local dev uses the mock issuer below instead — see docs/decisions/local-auth.md.
+
+  # --- Functions ---------------------------------------------------------------
+  HelloFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-hello
+      Description: Smoke-test endpoint proving the local/dev loop (todo.md Step 12)
+      CodeUri: ../backend/functions/hello
+      Handler: app.handler
+      Events:
+        Hello:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /hello
+            Method: GET
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-health
+      Description: Health check — verifies DynamoDB connectivity (DynamoDB Local when Stage=local)
+      CodeUri: ../backend/functions/health
+      Handler: app.handler
+      # Step 8 — environment-based endpoints: same code, different config per stage.
+      # In prod the DYNAMO_ENDPOINT variable is simply absent and the SDK uses the real AWS endpoint.
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref MainTable
+          DYNAMO_ENDPOINT: !If [IsLocal, http://host.docker.internal:8000, !Ref AWS::NoValue]
+          # S3_ENDPOINT gets the same treatment when the first S3-using function lands (photo upload).
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /health
+            Method: GET
+
+  LocalIssuerFunction:
+    Type: AWS::Serverless::Function
+    Condition: IsLocal # NEVER deployed to prod — the mock issuer cannot ship (docs/decisions/local-auth.md)
+    Properties:
+      FunctionName: keicarhub-local-issuer
+      Description: LOCAL-ONLY mock token issuer mimicking Cognito ID-token shape (todo.md Step 6)
+      CodeUri: ../backend/functions/local-issuer
+      Handler: app.handler
+      Environment:
+        Variables:
+          TOKEN_ISSUER: https://cognito-idp.ap-northeast-1.amazonaws.com/local-mock-pool
+          TOKEN_AUDIENCE: local-client
+          LOCAL_JWT_SECRET: local-dev-only-secret # local-only value by construction; prod uses real Cognito
+      Events:
+        IssueToken:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /local-auth/token
+            Method: POST
+
+Outputs:
+  ApiBaseUrl:
+    Description: HTTP API base URL
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}
+  MainTableName:
+    Description: Name of the single-table DynamoDB table
+    Value: !Ref MainTable
