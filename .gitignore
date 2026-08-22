@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# SAM build artifacts
+.aws-sam/
+.sam-init-tmp/
+
+# Build output
+dist/
+build/
+
+# Local env overrides (committed .env.development is intentionally tracked)
+.env*.local
+
+# Logs & scratch
+*.log
+logs/
+*.pid
+
+# OS
+.DS_Store
+Thumbs.db

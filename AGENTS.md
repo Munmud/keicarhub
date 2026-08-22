@@ -1,0 +1,27 @@
+# AGENTS.md — keicarhub.com
+
+Kei-car marketplace: React SPA → HTTP API → Lambda (Node.js) → DynamoDB + S3. Cognito auth, Komoju payments (Phase 2).
+
+**Plan of record:** `todo.md` — steps in order, never skip ahead. Mark each step `[x]` with a one-line note when done. Stop after Step 80 until Phase 2 is explicitly approved.
+
+## Layout
+- `backend/functions/` — Lambda handlers (CommonJS, one folder per function, colocated `*.test.js`)
+- `backend/layers/` — shared Lambda layers
+- `frontend/` — Vite + React SPA (staff admin = protected route here, no separate app)
+- `infra/template.yaml` — SAM template, single source of truth for local AND prod
+- `scripts/` — local-dev helpers · `docs/decisions/` — ADRs
+
+## Commands (from repo root)
+- `docker compose up -d` — DynamoDB Local :8000 + LocalStack (S3) :4566
+- `powershell scripts/create-local-table.ps1` — create the local table (matches template)
+- `cd backend && npm test` — Jest unit tests
+- `cd frontend && npm test` — Vitest · `npm run dev` — Vite dev server :5173
+- `cd infra && sam build && sam local start-api` — API on :3000
+- `node scripts/verify-local-loop.mjs` — full local-loop check (Step 12)
+
+## Rules
+1. **TDD** — failing test first for every backend module (Jest) and frontend module (Vitest).
+2. **$0 AWS spend in Phase 1** — everything runs locally (sam local + emulators). Never deploy until Phase 2 approval.
+3. **Auction/sourcing terms are internal-only** (auction site, lot number, bid, won/lost): allowed in internal APIs/DB/admin UI only — never in public APIs or customer-facing UI. Customers see only **In Stock** / **Pre-Order**. Enforced by automated test from Step 74.
+4. **Prod parity** — `infra/template.yaml` deploys as-is in Phase 2; the only local/prod differences are documented ADRs in `docs/decisions/`.
+5. Current deliberate local/prod difference: local mock JWT issuer — see `docs/decisions/local-auth.md`.
