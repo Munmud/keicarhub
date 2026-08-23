@@ -22,9 +22,13 @@ tmp/
 .DS_Store
 Thumbs.db
 
-# Backend db Lambda layer: source lives inside the layer's node_modules (Lambda layout,
-# so functions can require('db/…')). Only the db/ package below is ours — the SDK
-# installed beside it stays untracked.
-!backend/layers/db/nodejs/node_modules/
-backend/layers/db/nodejs/node_modules/*
-!backend/layers/db/nodejs/node_modules/db/
+# Backend Python virtualenv — host-side tests/tools only (Lambda itself uses the
+# boto3 bundled in the AWS Python runtime). Created via:
+#   cd backend && python -m venv .venv && .venv/Scripts/python -m pip install -r requirements-dev.txt
+backend/.venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+

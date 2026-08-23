@@ -4,12 +4,13 @@ Description: >
   keicarhub.com serverless backend.
 
   Single source of truth for BOTH environments: local (sam local + DynamoDB Local + LocalStack, Stage=local)
-  and production (real AWS, Stage=prod — Phase 2). Adapted from `sam init` hello-world (nodejs22.x).
+  and production (real AWS, Stage=prod — Phase 2). Python port of the original nodejs22.x skeleton —
+  see docs/decisions/backend-python.md.
 
 # More info about Globals: https://github.com/awslabs/serverless-application-model/blob/master/docs/globals.rst
 Globals:
   Function:
-    Runtime: nodejs22.x
+    Runtime: python3.13
     Architectures:
       - x86_64 # revisit arm64 for prod cost (Phase 2) — keep x86_64 for fast, reliable local emulation
     Timeout: 10
@@ -56,8 +57,8 @@ Resources:
       TableName: !Sub keicarhub-${Stage}-main
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions: # single-table design — canonical definition in docs/data-model.md (todo.md Step 13)
-        # MUST stay identical to backend/layers/db/nodejs/node_modules/db/schema.js — enforced by
-        # backend/layers/db/tests/parity-with-template.test.js (todo.md Steps 14/15/20).
+        # MUST stay identical to backend/layers/db/python/db/schema.py — enforced by
+        # backend/layers/db/tests/test_parity_with_template.py (todo.md Steps 14/15/20).
         - AttributeName: pk
           AttributeType: S
         - AttributeName: sk
@@ -121,9 +122,9 @@ Resources:
     Type: AWS::Serverless::LayerVersion
     Properties:
       LayerName: !Sub keicarhub-${Stage}-db
-      Description: Single-table data-access helpers (listings, orders, customers, sourcing) — docs/data-model.md
+      Description: Single-table data-access helpers (listings, orders, customers, sourcing) — docs/data-model.md. Pure-source Python (python/db/) — boto3 comes from the Lambda runtime.
       ContentUri: ../backend/layers/db
-      CompatibleRuntimes: [nodejs22.x]
+      CompatibleRuntimes: [python3.13]
       RetentionPolicy: Delete
 
   # --- Auth (placeholder; real Cognito replaces the local mock issuer in Phase 2) ---
@@ -143,7 +144,7 @@ Resources:
       FunctionName: !Sub keicarhub-${Stage}-hello
       Description: Smoke-test endpoint proving the local/dev loop (todo.md Step 12)
       CodeUri: ../backend/functions/hello
-      Handler: app.handler
+      Handler: handler.handler
       Events:
         Hello:
           Type: HttpApi
@@ -158,7 +159,7 @@ Resources:
       FunctionName: !Sub keicarhub-${Stage}-health
       Description: Health check — verifies DynamoDB connectivity (DynamoDB Local when Stage=local)
       CodeUri: ../backend/functions/health
-      Handler: app.handler
+      Handler: handler.handler
       # Step 8 — environment-based endpoints: same code, different config per stage.
       # DYNAMO_ENDPOINT comes from a plain !Ref parameter (default = DynamoDB Local; '' in prod).
       # TABLE_NAME uses the same !Sub as the table (not !Ref MainTable) — sam local does not
@@ -183,7 +184,7 @@ Resources:
       FunctionName: keicarhub-local-issuer
       Description: LOCAL-ONLY mock token issuer mimicking Cognito ID-token shape (todo.md Step 6)
       CodeUri: ../backend/functions/local-issuer
-      Handler: app.handler
+      Handler: handler.handler
       Environment:
         Variables:
           TOKEN_ISSUER: https://cognito-idp.ap-northeast-1.amazonaws.com/local-mock-pool

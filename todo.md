@@ -5,7 +5,7 @@
 
 Mark each step's status and add a one-line note. Steps are atomic — small enough to finish and verify in one sitting. Steps marked **[HUMAN REVIEW]** are genuinely visual/manual checks a script can't fully verify on its own.
 
-**Architecture:** React SPA (S3 + CloudFront) → API Gateway (HTTP API) → Lambda (Node.js) → DynamoDB + S3. Cognito for customer auth. Komoju for Japan payments. See the approved architecture diagram for the full picture.
+**Architecture:** React SPA (S3 + CloudFront) → API Gateway (HTTP API) → Lambda (Python — ported from Node.js 2026-08-24, see `docs/decisions/backend-python.md`) → DynamoDB + S3. Cognito for customer auth. Komoju for Japan payments. See the approved architecture diagram for the full picture.
 
 **Cost rule: zero AWS spend during Phase 1.** All development and the entire demo run locally: AWS SAM CLI (`sam local start-api`) runs the real Lambda code in Docker, DynamoDB Local and LocalStack emulate the data layer, and Komoju's free sandbox mode handles payments. Nothing is deployed to a real AWS account until Phase 2 is approved. Because Phase 2 deploys the *exact same* SAM template rather than rebuilding anything, there's no migration step later.
 
@@ -101,7 +101,7 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 
 ### Step 20 — Unit test the data-access layer
 `[x]` Write Jest tests for all data-access helpers against DynamoDB Local.
-**Notes:** 47 new tests (60 total, all green) run against a dedicated `keicarhub-test-main` table recreated per run by globalSetup (Docker required); includes the template↔schema parity test (`js-yaml` v4, dev-dep only).
+**Notes:** 47 new tests (60 total, all green) run against a dedicated `keicarhub-test-main` table recreated per run by globalSetup (Docker required); includes the template↔schema parity test (`js-yaml` v4, dev-dep only). *(2026-08-24 port: rewritten 1:1 in pytest — same 60 tests, all green; see `docs/decisions/backend-python.md`.)*
 
 ---
 

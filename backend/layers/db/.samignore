@@ -1,4 +1,7 @@
-# sam build: exclude test code and docs from the layer artifact (they must never ship to Lambda)
+# sam build: exclude test code and caches from the layer artifact (they must never ship to Lambda)
 tests/
 *.md
-package-lock.json
+__pycache__/
+*.py[cod]
+.pytest_cache/
+

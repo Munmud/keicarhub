@@ -7,20 +7,23 @@ Kei-car marketplace for Japan — React SPA + serverless AWS backend (HTTP API �
 ## Quickstart (local)
 
 ```powershell
-# 1. Prerequisites: Node LTS, AWS CLI, SAM CLI, Docker Desktop (running)
+# 1. Prerequisites: Node LTS (frontend), Python 3.11+ (backend tooling), AWS CLI, SAM CLI, Docker Desktop (running)
 docker compose up -d                      # DynamoDB Local :8000, LocalStack (S3) :4566
 powershell scripts/create-local-table.ps1 # local DynamoDB table (matches infra/template.yaml)
 
-# 2. Backend
-cd backend; npm install; npm test         # Jest unit tests
+# 2. Backend (Python — see docs/decisions/backend-python.md)
+cd backend
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m pytest        # unit + db-layer tests (Docker must be up)
 cd ..
-powershell scripts/start-local-api.ps1    # sam build once first (cd infra; sam build); API on :3000
+powershell scripts/start-local-api.ps1    # sam build + sam local API on :3000
 
 # 3. Frontend (new terminal)
 cd frontend; npm install; npm run dev     # http://localhost:5173
 
 # 4. Verify the full loop (Step 12)
-node scripts/verify-local-loop.mjs
+backend\.venv\Scripts\python.exe scripts\verify-local-loop.py
 ```
 
 Note: the local scripts pin a dummy AWS identity (`AWS_ACCESS_KEY_ID=local`, region `ap-northeast-1`).
