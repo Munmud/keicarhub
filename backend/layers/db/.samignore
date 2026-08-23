@@ -1,0 +1,4 @@
+# sam build: exclude test code and docs from the layer artifact (they must never ship to Lambda)
+tests/
+*.md
+package-lock.json

@@ -21,3 +21,10 @@ tmp/
 # OS
 .DS_Store
 Thumbs.db
+
+# Backend db Lambda layer: source lives inside the layer's node_modules (Lambda layout,
+# so functions can require('db/…')). Only the db/ package below is ours — the SDK
+# installed beside it stays untracked.
+!backend/layers/db/nodejs/node_modules/
+backend/layers/db/nodejs/node_modules/*
+!backend/layers/db/nodejs/node_modules/db/
