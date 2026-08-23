@@ -15,7 +15,7 @@ Kei-car marketplace: React SPA → HTTP API → Lambda (Node.js) → DynamoDB + 
 - `docker compose up -d` — DynamoDB Local :8000 + LocalStack (S3) :4566
 - `powershell scripts/create-local-table.ps1` — create the local table (matches template)
 - `powershell scripts/start-local-api.ps1` — sam local API on :3000 (sets the dummy AWS identity that matches the table script)
-- `cd backend && npm test` — Jest unit tests
+- `cd backend && npm test` — Jest unit tests (needs `docker compose up -d`: db-layer tests + table parity check run against DynamoDB Local on a dedicated `keicarhub-test-main` table)
 - `cd frontend && npm test` — Vitest · `npm run dev` — Vite dev server :5173
 - `node scripts/verify-local-loop.mjs` — full local-loop check (Step 12)
 

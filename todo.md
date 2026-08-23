@@ -72,36 +72,36 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 ## SECTION B: Data Model (DynamoDB Single-Table Design)
 
 ### Step 13 — Design the single-table schema
-`[ ]` Define partition/sort key patterns for Listings, Orders, Customers, and internal sourcing data, plus any Global Secondary Indexes needed (e.g. list orders by customer, list orders needing staff action).
-**Notes:**
+`[x]` Define partition/sort key patterns for Listings, Orders, Customers, and internal sourcing data, plus any Global Secondary Indexes needed (e.g. list orders by customer, list orders needing staff action).
+**Notes:** Canonical doc at `docs/data-model.md` — one table `keicarhub-${Stage}-main`, lowercase `pk/sk/gsi1pk…gsi3sk`, 3 shared GSIs, `internal_*` prefix + one generic public serializer.
 
 ### Step 14 — Add the table definition to the SAM template
-`[ ]` Define the DynamoDB table and its GSIs as a resource in `template.yaml`.
-**Notes:**
+`[x]` Define the DynamoDB table and its GSIs as a resource in `template.yaml`.
+**Notes:** MainTable now carries 8 attribute defs + gsi1/gsi2/gsi3 (ALL projection, PAY_PER_REQUEST); added `DbDataLayer` layer resource. Held in sync with `db/schema.js` by the parity test.
 
 ### Step 15 — Create the equivalent table in DynamoDB Local
-`[ ]` Script table creation against DynamoDB Local matching the same schema, so local dev and eventual deployment stay in sync.
-**Notes:**
+`[x]` Script table creation against DynamoDB Local matching the same schema, so local dev and eventual deployment stay in sync.
+**Notes:** `scripts/create-local-table.mjs` builds the table from `db/schema.js` (idempotent; recreates on drift — verified: old skeleton detected → recreated with gsi1-3 ACTIVE); ps1 is now a thin wrapper keeping the dummy-identity pinning.
 
 ### Step 16 — Build the Listings data-access layer
-`[ ]` Write a shared Lambda layer module with CRUD helpers for listings.
-**Notes:**
+`[x]` Write a shared Lambda layer module with CRUD helpers for listings.
+**Notes:** `db/listings.js` (mounted via `DbDataLayer`): create/get/update/archive + `listListings` (gsi1, ACTIVE, newest first) + `listListingsByModel` (gsi2); public reads always pass `toPublic()`.
 
 ### Step 17 — Build the Orders data-access layer
-`[ ]` Write CRUD + status-transition helpers for orders.
-**Notes:**
+`[x]` Write CRUD + status-transition helpers for orders.
+**Notes:** `db/orders.js`: create (+ first STATUSEVENT in one TransactWriteItems), `listOrdersByCustomer` (gsi2), `listOrdersByStatus` staff queue (gsi3), `transitionStatus` (conditional transaction; ALLOWED_TRANSITIONS map + ORDER_STATUS_LABELS derived label — single source of truth for Steps 38/71).
 
 ### Step 18 — Build the Customers data-access layer
-`[ ]` Write CRUD helpers for customer records.
-**Notes:**
+`[x]` Write CRUD helpers for customer records.
+**Notes:** `db/customers.js`: create/get/update + `getCustomerByEmail` (gsi1); emails lowercased end-to-end; duplicate-email guard.
 
 ### Step 19 — Build internal sourcing-field helpers (staff-only)
-`[ ]` Write helpers for auction site, lot number, bid deadline, target bid amount, and sourcing notes — kept in a clearly separated module so it's easy to confirm these never leak into public-facing code paths.
-**Notes:**
+`[x]` Write helpers for auction site, lot number, bid deadline, target bid amount, and sourcing notes — kept in a clearly separated module so it's easy to confirm these never leak into public-facing code paths.
+**Notes:** `db/sourcing.js` is the ONLY writer of `internal_*` listing fields (incl. `internal_target_bid_yen`, `internal_negotiation_deadline`); `updateSourcingStatus` moves listings between gsi3 staff queues; `listListingsBySourcingStatus` returns staff-only full items.
 
 ### Step 20 — Unit test the data-access layer
-`[ ]` Write Jest tests for all data-access helpers against DynamoDB Local.
-**Notes:**
+`[x]` Write Jest tests for all data-access helpers against DynamoDB Local.
+**Notes:** 47 new tests (60 total, all green) run against a dedicated `keicarhub-test-main` table recreated per run by globalSetup (Docker required); includes the template↔schema parity test (`js-yaml` v4, dev-dep only).
 
 ---
 
