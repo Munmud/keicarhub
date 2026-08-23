@@ -55,16 +55,55 @@ Resources:
     Properties:
       TableName: !Sub keicarhub-${Stage}-main
       BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions: # single-table skeleton — full design in Section B (Steps 13-15)
+      AttributeDefinitions: # single-table design — canonical definition in docs/data-model.md (todo.md Step 13)
+        # MUST stay identical to backend/layers/db/nodejs/node_modules/db/schema.js — enforced by
+        # backend/layers/db/tests/parity-with-template.test.js (todo.md Steps 14/15/20).
         - AttributeName: pk
           AttributeType: S
         - AttributeName: sk
+          AttributeType: S
+        - AttributeName: gsi1pk
+          AttributeType: S
+        - AttributeName: gsi1sk
+          AttributeType: S
+        - AttributeName: gsi2pk
+          AttributeType: S
+        - AttributeName: gsi2sk
+          AttributeType: S
+        - AttributeName: gsi3pk
+          AttributeType: S
+        - AttributeName: gsi3sk
           AttributeType: S
       KeySchema:
         - AttributeName: pk
           KeyType: HASH
         - AttributeName: sk
           KeyType: RANGE
+      GlobalSecondaryIndexes: # shared across entity types — access patterns in docs/data-model.md §2
+        - IndexName: gsi1
+          KeySchema:
+            - AttributeName: gsi1pk
+              KeyType: HASH
+            - AttributeName: gsi1sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: gsi2
+          KeySchema:
+            - AttributeName: gsi2pk
+              KeyType: HASH
+            - AttributeName: gsi2sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: gsi3
+          KeySchema:
+            - AttributeName: gsi3pk
+              KeyType: HASH
+            - AttributeName: gsi3sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: false # enabled for prod in Section S (Step 114)
 
@@ -76,6 +115,16 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+
+  # --- Shared data-access Lambda layer (todo.md Steps 16-19) --------------------
+  DbDataLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub keicarhub-${Stage}-db
+      Description: Single-table data-access helpers (listings, orders, customers, sourcing) — docs/data-model.md
+      ContentUri: ../backend/layers/db
+      CompatibleRuntimes: [nodejs22.x]
+      RetentionPolicy: Delete
 
   # --- Auth (placeholder; real Cognito replaces the local mock issuer in Phase 2) ---
   UserPool:

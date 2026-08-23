@@ -1,32 +1,23 @@
-# Creates the keicarhub single-table skeleton in DynamoDB Local.
-# Schema mirrors infra/template.yaml `MainTable`; full single-table design lands in Section B (Steps 13-15).
-# Idempotent: skips creation if the table already exists.
+# Creates the keicarhub single table in DynamoDB Local using the CANONICAL schema module
+# (backend/layers/db/.../db/schema.js) - the same definition infra/template.yaml mirrors
+# and Jest parity-tests (todo.md Steps 14/15/20). Idempotent; recreates on schema drift.
 # NOTE: keep this file ASCII-only (no em dashes) - Windows PowerShell 5.1 reads BOM-less files as ANSI.
-# Native aws calls are wrapped in `cmd /c ... 2>&1` so PS 5.1 never turns CLI stderr into a
-# terminating NativeCommandError under EAP=Stop (it does even when captured/redirected).
+# Native node is wrapped in `cmd /c ... 2>&1` so PS 5.1 never turns CLI stderr into a
+# terminating NativeCommandError under EAP=Stop.
 #
-# DynamoDB Local with -sharedDb namespaces data by (region + credentials). The dummy identity below
-# MUST match the one used by scripts/start-local-api.ps1 (the sam local Lambda containers), or the
-# functions will see an "empty" database even though list-tables shows the table from this shell.
+# DynamoDB Local with -sharedDb namespaces data by (region + credentials). The dummy identity
+# below MUST match the one used by scripts/start-local-api.ps1 (the sam local Lambda containers)
+# and the identity pinned inside scripts/create-local-table.mjs, or functions will see an
+# "empty" database even though list-tables shows the table from this shell.
 $ErrorActionPreference = 'Stop'
-$TableName = 'keicarhub-local-main'
-$Endpoint = 'http://localhost:8000'
-$Region = 'ap-northeast-1'
+$RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $env:AWS_ACCESS_KEY_ID = 'local'
 $env:AWS_SECRET_ACCESS_KEY = 'local'
-$env:AWS_REGION = $Region
+$env:AWS_REGION = 'ap-northeast-1'
 
-$null = cmd /c "aws dynamodb describe-table --endpoint-url $Endpoint --region $Region --table-name $TableName 2>&1"
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "Table '$TableName' already exists - nothing to do."
-    exit 0
-}
-
-$null = cmd /c "aws dynamodb create-table --endpoint-url $Endpoint --region $Region --table-name $TableName --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE --billing-mode PAY_PER_REQUEST 2>&1"
-if ($LASTEXITCODE -ne 0) { throw "Failed to create table '$TableName'. Is DynamoDB Local running? (docker compose up -d)" }
-
-cmd /c "aws dynamodb describe-table --endpoint-url $Endpoint --region $Region --table-name $TableName --query Table.TableStatus --output text 2>&1" | Write-Host
-Write-Host "Table '$TableName' ready."
+$Node = (Get-Command node).Source
+cmd /c "`"$Node`" `"$RepoRoot\scripts\create-local-table.mjs`" 2>&1" | Write-Host
+if ($LASTEXITCODE -ne 0) { throw "create-local-table.mjs failed - is DynamoDB Local running? (docker compose up -d)" }
 
 
