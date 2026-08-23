@@ -13,7 +13,8 @@ powershell scripts/create-local-table.ps1 # local DynamoDB table (matches infra/
 
 # 2. Backend
 cd backend; npm install; npm test         # Jest unit tests
-cd ../infra; sam build; sam local start-api  # API on http://localhost:3000
+cd ..
+powershell scripts/start-local-api.ps1    # sam build once first (cd infra; sam build); API on :3000
 
 # 3. Frontend (new terminal)
 cd frontend; npm install; npm run dev     # http://localhost:5173
@@ -21,3 +22,7 @@ cd frontend; npm install; npm run dev     # http://localhost:5173
 # 4. Verify the full loop (Step 12)
 node scripts/verify-local-loop.mjs
 ```
+
+Note: the local scripts pin a dummy AWS identity (`AWS_ACCESS_KEY_ID=local`, region `ap-northeast-1`).
+DynamoDB Local with `-sharedDb` namespaces data by region + credentials, so the table script and the
+sam local containers must agree — always use these two scripts instead of raw commands.
