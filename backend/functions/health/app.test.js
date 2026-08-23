@@ -31,14 +31,17 @@ describe('health handler', () => {
     mockSend.mockResolvedValue({ Table: { TableName: 'keicarhub-local-main', ItemCount: 0 } });
     await handler({});
     expect(DynamoDBClient).toHaveBeenCalledWith(
-      expect.objectContaining({ endpoint: 'http://host.docker.internal:8000' })
+      expect.objectContaining({
+        endpoint: 'http://host.docker.internal:8000',
+        region: 'ap-northeast-1',
+      })
     );
   });
 
-  it('omits the endpoint override when DYNAMO_ENDPOINT is absent (prod)', async () => {
+  it('always pins an explicit region (DynamoDB Local -sharedDb namespaces by region+credentials)', async () => {
     mockSend.mockResolvedValue({ Table: { TableName: 'keicarhub-local-main', ItemCount: 0 } });
     await handler({});
-    expect(DynamoDBClient).toHaveBeenCalledWith({});
+    expect(DynamoDBClient).toHaveBeenCalledWith({ region: 'ap-northeast-1' });
   });
 
   it('describes the table named by TABLE_NAME', async () => {

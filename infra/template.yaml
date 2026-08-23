@@ -21,6 +21,15 @@ Parameters:
     Default: local
     AllowedValues: [local, prod]
     Description: local = sam local + emulated AWS (Phase 1, $0 spend) · prod = real AWS (Phase 2+)
+  DynamoEndpoint:
+    Type: String
+    Default: http://host.docker.internal:8000
+    Description: >
+      DynamoDB endpoint override for local emulation (host.docker.internal reaches DynamoDB Local from
+      the sam containers). Set to '' (empty) at prod deploy time — the health handler treats an empty
+      string as "no override" and the SDK uses the real AWS endpoint. NOTE: plain !Ref parameters in
+      Environment.Variables resolve reliably in sam local; Fn::If inside env vars does NOT (verified
+      the hard way — the variable silently never reaches the container).
 
 Conditions:
   IsLocal: !Equals [!Ref Stage, local]
@@ -102,11 +111,13 @@ Resources:
       CodeUri: ../backend/functions/health
       Handler: app.handler
       # Step 8 — environment-based endpoints: same code, different config per stage.
-      # In prod the DYNAMO_ENDPOINT variable is simply absent and the SDK uses the real AWS endpoint.
+      # DYNAMO_ENDPOINT comes from a plain !Ref parameter (default = DynamoDB Local; '' in prod).
+      # TABLE_NAME uses the same !Sub as the table (not !Ref MainTable) — sam local does not
+      # resolve Ref-to-Substituted-name chains and would inject the logical id "MainTable" instead.
       Environment:
         Variables:
-          TABLE_NAME: !Ref MainTable
-          DYNAMO_ENDPOINT: !If [IsLocal, http://host.docker.internal:8000, !Ref AWS::NoValue]
+          TABLE_NAME: !Sub keicarhub-${Stage}-main
+          DYNAMO_ENDPOINT: !Ref DynamoEndpoint
           # S3_ENDPOINT gets the same treatment when the first S3-using function lands (photo upload).
       Events:
         Health:

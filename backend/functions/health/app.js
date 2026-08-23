@@ -1,10 +1,15 @@
 // Health handler — proves the Lambda → DynamoDB path (todo.md Step 12).
 // Step 8 contract: local stage sets DYNAMO_ENDPOINT (DynamoDB Local); prod leaves it unset so the
 // SDK uses the real AWS endpoint. Same code, different config.
+// Region is ALWAYS explicit: DynamoDB Local with -sharedDb namespaces data by (region + credentials),
+// and sam local containers may not inherit the shell's region — pinning it keeps namespaces aligned.
 const { DynamoDBClient, DescribeTableCommand } = require('@aws-sdk/client-dynamodb');
 
 exports.createClient = () =>
-  new DynamoDBClient(process.env.DYNAMO_ENDPOINT ? { endpoint: process.env.DYNAMO_ENDPOINT } : {});
+  new DynamoDBClient({
+    ...(process.env.DYNAMO_ENDPOINT ? { endpoint: process.env.DYNAMO_ENDPOINT } : {}),
+    region: process.env.AWS_REGION || 'ap-northeast-1',
+  });
 
 exports.handler = async () => {
   try {
