@@ -12,11 +12,10 @@ services:
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
 
   localstack:
-    image: localstack/localstack:latest
+    image: localstack/localstack:3.8.1 # pinned: newer "latest" (2026.x) demands a PRO license token even for S3
     container_name: keicarhub-localstack
     ports:
       - "4566:4566"
     environment:
-      SERVICES: s3
       AWS_DEFAULT_REGION: ap-northeast-1
       DEBUG: "0"
