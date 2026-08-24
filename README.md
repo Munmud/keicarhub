@@ -9,7 +9,7 @@ Kei-car marketplace for Japan — React SPA + serverless AWS backend (HTTP API �
 ```powershell
 # 1. Prerequisites: Node LTS (frontend), Python 3.11+ (backend tooling), AWS CLI, SAM CLI, Docker Desktop (running)
 docker compose up -d                      # DynamoDB Local :8000, LocalStack (S3) :4566
-powershell scripts/create-local-table.ps1 # local DynamoDB table (matches infra/template.yaml)
+powershell scripts/create-local-table.ps1 # local DynamoDB table + LocalStack media bucket (matches infra/template.yaml)
 
 # 2. Backend (Python — see docs/decisions/backend-python.md)
 cd backend

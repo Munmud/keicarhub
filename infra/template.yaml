@@ -31,6 +31,13 @@ Parameters:
       string as "no override" and the SDK uses the real AWS endpoint. NOTE: plain !Ref parameters in
       Environment.Variables resolve reliably in sam local; Fn::If inside env vars does NOT (verified
       the hard way — the variable silently never reaches the container).
+  S3Endpoint:
+    Type: String
+    Default: http://host.docker.internal:4566
+    Description: >
+      S3 endpoint override for local emulation (LocalStack, host.docker.internal from the sam
+      containers — todo.md Step 29). Same contract as DynamoEndpoint: set to '' (empty) at prod
+      deploy time and the SDK uses the real AWS S3 endpoint.
   AuthMode:
     Type: String
     Default: local
@@ -134,6 +141,7 @@ Resources:
   MediaBucket:
     Type: AWS::S3::Bucket
     Properties:
+      BucketName: !Sub keicarhub-${Stage}-media # explicit !Sub name — env injection via Ref breaks in sam local (same pitfall as TABLE_NAME)
       PublicAccessBlockConfiguration: # locked down from day one; served via CloudFront OAC in Phase 2 (Step 112)
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -221,7 +229,8 @@ Resources:
         Variables:
           TABLE_NAME: !Sub keicarhub-${Stage}-main
           DYNAMO_ENDPOINT: !Ref DynamoEndpoint
-          # S3_ENDPOINT gets the same treatment when the first S3-using function lands (photo upload).
+          # S3_ENDPOINT: same endpoint-override treatment — consumed by PublicListingsFunction
+          # for presigned media URLs (todo.md Step 29).
       Events:
         Health:
           Type: HttpApi
@@ -351,6 +360,44 @@ Resources:
           TOKEN_AUDIENCE: local-client
           LOCAL_JWT_SECRET: local-dev-only-secret # local-only value by construction; prod uses real Cognito
 
+  # --- Public listings (todo.md Steps 27-29) -------------------------------------
+  # Open routes by design (no Auth) — public browse/detail. All data rides through
+  # db.listings' to_public shape; the Step 31 contract test guards the response.
+
+  PublicListingsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-public-listings
+      Description: Public listings browse/detail — GET /listings, GET /listings/{id} (todo.md Steps 27-29)
+      CodeUri: ../backend/functions/public-listings
+      Handler: handler.handler
+      Layers:
+        - !Ref DbDataLayer
+      Policies: # presigned GET URLs are authorized against the signer's permissions — needs GetObject
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub ${MediaBucket.Arn}/*
+      Environment:
+        Variables:
+          TABLE_NAME: !Sub keicarhub-${Stage}-main
+          DYNAMO_ENDPOINT: !Ref DynamoEndpoint
+          S3_ENDPOINT: !Ref S3Endpoint
+          MEDIA_BUCKET: !Sub keicarhub-${Stage}-media
+      Events:
+        ListListings:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /listings
+            Method: GET
+        GetListing:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /listings/{id}
+            Method: GET
+
 Outputs:
   ApiBaseUrl:
     Description: HTTP API base URL
@@ -358,6 +405,9 @@ Outputs:
   MainTableName:
     Description: Name of the single-table DynamoDB table
     Value: !Ref MainTable
+  MediaBucketName:
+    Description: S3 bucket holding listing photos / condition-report scans
+    Value: !Ref MediaBucket
   UserPoolId:
     Description: Cognito User Pool id (used from Phase 2 — AuthMode=cognito)
     Value: !Ref UserPool

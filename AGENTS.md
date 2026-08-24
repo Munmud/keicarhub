@@ -13,7 +13,7 @@ Kei-car marketplace: React SPA → HTTP API → Lambda (Python) → DynamoDB + S
 
 ## Commands (from repo root)
 - `docker compose up -d` — DynamoDB Local :8000 + LocalStack (S3) :4566
-- `powershell scripts/create-local-table.ps1` — create the local table (matches template)
+- `powershell scripts/create-local-table.ps1` — create the local table + media bucket (matches template)
 - `powershell scripts/start-local-api.ps1` — sam build (Docker) + sam local API on :3000 (sets the dummy AWS identity that matches the table script)
 - `cd backend && .venv\Scripts\python -m pytest` — pytest suite (needs `docker compose up -d`: db-layer tests + table parity check run against DynamoDB Local on a dedicated `keicarhub-test-main` table)
 - `cd frontend && npm test` — Vitest · `npm run dev` — Vite dev server :5173

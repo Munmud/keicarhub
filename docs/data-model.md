@@ -53,8 +53,8 @@ Three GSIs, attribute names **shared across entity types** (classic single-table
 | `equipment` | List\<String\> | `["airbag", "power steering", …]` | Normalized tags, never raw auction icon codes |
 | `listing_type` | String (enum) | `"PRE_ORDER"` | `IN_STOCK` \| `PRE_ORDER` — the only listing-type values a customer ever sees |
 | `estimated_total_price_yen` | Number | `124202` | Rough Estimate formula (study.md §7); staff transcribe the figure from i-Auc — note the automobile-tax line is a flat deposit only for kei cars, so non-kei estimates differ |
-| `photos` | List\<String\> | S3 object keys | Gallery |
-| `condition_report_image` | String\|null | S3 object key | Customer-facing name for the auction-sheet scan — never called "auction sheet" publicly |
+| `photos` | List\<String\> | S3 object keys | Gallery — resolved to presigned GET URLs by the public API (todo.md Step 29) |
+| `condition_report_image` | String\|null | S3 object key | Customer-facing name for the auction-sheet scan — never called "auction sheet" publicly; served as a presigned GET URL (Step 29) |
 | `status` | String (enum) | `"ACTIVE"` | `ACTIVE` \| `ARCHIVED` (soft delete) |
 | `created_at` / `updated_at` | String (ISO 8601) | | |
 

@@ -136,24 +136,24 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 ## SECTION D: Public Listings API
 
 ### Step 27 — Implement `GET /listings`
-`[ ]` List/filter listings by Model and Listing Type (**In Stock** / **Pre-Order** only) — never include internal sourcing fields in the response shape.
-**Notes:**
+`[x]` List/filter listings by Model and Listing Type (**In Stock** / **Pre-Order** only) — never include internal sourcing fields in the response shape.
+**Notes:** `public-listings` function: `?type=`, `?model=`, `?limit=`; unfiltered = both types merged newest-first; ARCHIVED never returned; 400 for bad type/model (catalog)/limit.
 
 ### Step 28 — Implement `GET /listings/{id}`
-`[ ]` Return full public listing detail (photos, condition report, condition grade, price) with the same exclusion of internal fields.
-**Notes:**
+`[x]` Return full public listing detail (photos, condition report, condition grade, price) with the same exclusion of internal fields.
+**Notes:** Full `to_public` shape incl. derived `vehicle_class`; unknown AND archived ids both 404 (archived listings simply don't exist publicly).
 
 ### Step 29 — Implement image URL resolution
-`[ ]` Resolve stored S3/LocalStack object keys into usable image URLs in the API response.
-**Notes:**
+`[x]` Resolve stored S3/LocalStack object keys into usable image URLs in the API response.
+**Notes:** SigV4 presigned GET URLs (1 h expiry) generated API-side — offline presigning, no S3 call per request. New `S3Endpoint` template param + `keicarhub-${Stage}-media` bucket name; `create-local-table` script now also creates the LocalStack bucket. Verified live: URL fetched the seeded object from LocalStack.
 
 ### Step 30 — Unit test the public listings API
-`[ ]` Test list and detail endpoints against seeded DynamoDB Local data.
-**Notes:**
+`[x]` Test list and detail endpoints against seeded DynamoDB Local data.
+**Notes:** 15 handler tests (test_handler.py) against the disposable keicarhub-test-func-main table — filters, merge ordering, limit, 400/404s, URL resolution (incl. prod-mode https fallback).
 
 ### Step 31 — Add an automated "no auction leakage" contract test
-`[ ]` Write a test asserting that no public API response ever contains an auction site name, lot number, bid amount, bid deadline, or the literal word "auction" — a real automated safeguard for the hidden-auction rule, not just a naming convention.
-**Notes:**
+`[x]` Write a test asserting that no public API response ever contains an auction site name, lot number, bid amount, bid deadline, or the literal word "auction" — a real automated safeguard for the hidden-auction rule, not just a naming convention.
+**Notes:** `test_no_auction_leakage.py`: seeds a listing with juicy internals (AUCNET site, lot 78711, target bid, deadline, notes containing "auction"), then checks raw-body terms + parsed values + storage keys on BOTH endpoints, plus a source guard that the handler never imports db.sourcing.
 
 ---
 

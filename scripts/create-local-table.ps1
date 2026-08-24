@@ -1,6 +1,7 @@
-# Creates the keicarhub single table in DynamoDB Local using the CANONICAL schema module
-# (backend/layers/db/python/db/schema.py) - the same definition infra/template.yaml mirrors
-# and pytest parity-tests (todo.md Steps 14/15/20). Idempotent; recreates on schema drift.
+# Creates the keicarhub single table in DynamoDB Local and the media bucket in LocalStack S3
+# (keicarhub-local-media) - both matching infra/template.yaml. Table shape comes from the
+# CANONICAL schema module (backend/layers/db/python/db/schema.py) - the same definition the
+# template mirrors and pytest parity-tests (todo.md Steps 14/15/20; Step 29 for the bucket). Idempotent; recreates on schema drift.
 # NOTE: keep this file ASCII-only (no em dashes) - Windows PowerShell 5.1 reads BOM-less files as ANSI.
 # The backend venv python is wrapped in `cmd /c ... 2>&1` so PS 5.1 never turns CLI stderr
 # into a terminating NativeCommandError under EAP=Stop.
