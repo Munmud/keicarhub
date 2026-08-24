@@ -23,6 +23,9 @@ tags:
   description: Customer identity (local mock in Phase 1, Cognito in Phase 2).
 - name: listings
   description: Public vehicle listings (images via short-lived presigned S3 URLs).
+- name: admin
+  description: Staff-only listings management. Internal auction/sourcing fields live HERE ONLY — never
+    in public APIs (AGENTS.md rule 3). Requires the staff group.
 - name: local-only
   description: 'Exists only in local dev (Condition: IsLocal) — absent from prod.'
 paths:
@@ -258,6 +261,188 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /admin/listings:
+    post:
+      tags:
+      - admin
+      summary: Create a listing (staff)
+      operationId: adminCreateListing
+      security:
+      - bearerAuth: []
+      description: STAFF ONLY (JwtAuth requires the staff group; the handler re-checks). Internal auction/sourcing
+        fields are accepted AND echoed here by design — AGENTS.md rule 3.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminListingCreate'
+      responses:
+        '201':
+          description: The created listing — staff view, internal fields included.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminListing'
+        '400':
+          description: Invalid input (unknown model, bad listing_type, unknown internal_* field).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing/invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token lacks the staff group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/listings/{id}:
+    put:
+      tags:
+      - admin
+      summary: Patch a listing — public and/or internal_* fields (staff)
+      operationId: adminUpdateListing
+      security:
+      - bearerAuth: []
+      description: STAFF ONLY. Public fields go to db.listings, internal_* to db.sourcing. internal_sourcing_status
+        is NOT patchable here — it moves only via its dedicated transitions (WON/LOST gating).
+      parameters:
+      - &id001
+        name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: listing_id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminListingUpdate'
+      responses:
+        '200':
+          description: The merged staff view.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminListing'
+        '400':
+          description: Invalid patch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing/invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token lacks the staff group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown listing id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+      - admin
+      summary: Archive (soft delete) a listing (staff)
+      operationId: adminArchiveListing
+      security:
+      - bearerAuth: []
+      description: STAFF ONLY. Sets status=ARCHIVED — the row survives for audit/history and disappears
+        from public views.
+      parameters:
+      - *id001
+      responses:
+        '200':
+          description: The archived listing — staff view.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminListing'
+        '401':
+          description: Missing/invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token lacks the staff group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown listing id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/listings/{id}/media:
+    post:
+      tags:
+      - admin
+      summary: Presigned S3 upload URL; the key is attached immediately (staff)
+      operationId: adminUploadListingMedia
+      security:
+      - bearerAuth: []
+      description: STAFF ONLY. The browser PUTs the file straight to S3 with the returned URL (15-min
+        SigV4) — no binary passes through the Lambda. The object key is attached to the listing at issuance
+        time.
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaUploadRequest'
+      responses:
+        '201':
+          description: Object key + presigned PUT URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaUploadResponse'
+        '400':
+          description: Invalid kind/content_type/filename.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing/invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token lacks the staff group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown listing id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -484,4 +669,174 @@ components:
       required:
       - items
       - count
+      type: object
+    AdminListingCreate:
+      additionalProperties: true
+      properties:
+        model:
+          minLength: 1
+          title: Model
+          type: string
+        listing_type:
+          minLength: 1
+          title: Listing Type
+          type: string
+        estimated_total_price_yen:
+          minimum: 0
+          title: Estimated Total Price Yen
+          type: integer
+      required:
+      - model
+      - listing_type
+      - estimated_total_price_yen
+      type: object
+    AdminListingUpdate:
+      additionalProperties: true
+      properties: {}
+      type: object
+    AdminListing:
+      additionalProperties: true
+      description: 'Staff view = full item minus DynamoDB storage keys; internals INCLUDED.
+
+        extra="allow" tolerates fields this model doesn''t name yet; commonly used
+
+        numerics are declared so Decimal read-backs become JSON numbers deterministically
+
+        (the handler''s encoder is belt-and-braces for the undeclared rest).'
+      properties:
+        listing_id:
+          title: Listing Id
+          type: string
+        model:
+          title: Model
+          type: string
+        vehicle_class:
+          title: Vehicle Class
+          type: string
+        listing_type:
+          title: Listing Type
+          type: string
+        status:
+          title: Status
+          type: string
+        estimated_total_price_yen:
+          title: Estimated Total Price Yen
+          type: integer
+        mileage_km:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Mileage Km
+        photos:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Photos
+        condition_report_image:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Condition Report Image
+        internal_sourcing_status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Internal Sourcing Status
+        internal_auction_site:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Internal Auction Site
+        internal_lot_no:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Internal Lot No
+        internal_target_bid_yen:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Internal Target Bid Yen
+        internal_bid_fee_yen:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Internal Bid Fee Yen
+        internal_wholesale_price_yen:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Internal Wholesale Price Yen
+        internal_recycling_fee_yen:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Internal Recycling Fee Yen
+        internal_transportation_fee_yen:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Internal Transportation Fee Yen
+        internal_sourcing_notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Internal Sourcing Notes
+      required:
+      - listing_id
+      - model
+      - vehicle_class
+      - listing_type
+      - status
+      - estimated_total_price_yen
+      type: object
+    MediaUploadRequest:
+      additionalProperties: false
+      properties:
+        kind:
+          title: Kind
+          type: string
+        filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Filename
+        content_type:
+          title: Content Type
+          type: string
+      required:
+      - kind
+      - content_type
+      type: object
+    MediaUploadResponse:
+      additionalProperties: false
+      properties:
+        key:
+          title: Key
+          type: string
+        upload_url:
+          title: Upload Url
+          type: string
+        expires_in:
+          title: Expires In
+          type: integer
+      required:
+      - key
+      - upload_url
+      - expires_in
       type: object

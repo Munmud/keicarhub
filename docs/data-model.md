@@ -191,6 +191,7 @@ No GSI needed (always reached via the order's item collection). Key builders alr
 | Step 28 `GET /listings/{id}` | Public detail | `GetItem pk=LISTING#<id>, sk=METADATA` → `toPublic` |
 | Step 32 `POST /admin/listings` | Staff create | `PutItem` (full public + `internal_*`) with `attribute_not_exists(pk)` |
 | Step 33/34 `PUT` / archive | Staff update | Read-modify-write, GSI keys rebuilt from merged values |
+| Step 35 `POST /admin/listings/{id}/media` | Staff media upload | Presigned `PutObject` to `MediaBucket` (browser → S3 direct) + `UpdateItem` appends `photos` / sets `condition_report_image` |
 | Step 39 `POST /orders` | Create order | `TransactWriteItems`: order METADATA + initial STATUSEVENT |
 | Step 40 `GET /orders/{id}` | Customer view | `GetItem` → public shape + derived `status_label` only |
 | Step 41 `PUT /admin/orders/{id}/status` | Staff transition | `TransactWriteItems`: conditional update + new STATUSEVENT |

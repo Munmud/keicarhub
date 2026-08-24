@@ -165,28 +165,28 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 ## SECTION E: Admin/Staff Listings API (Internal, Hidden)
 
 ### Step 32 — Implement `POST /admin/listings`
-`[ ]` Create a listing including internal sourcing fields (auction site, lot number, bid deadline, target bid amount, sourcing notes).
-**Notes:** `model` must be a canonical catalog value (`docs/study/vehicle-catalog.md`) and `vehicle_class` is derived from it — the db layer already enforces both (rejects unknown models; re-derives on every write).
+`[x]` Create a listing including internal sourcing fields (auction site, lot number, bid deadline, target bid amount, sourcing notes).
+**Notes:** Shipped in `backend/functions/admin-listings` (one function, four routes — same shape as public-listings). Colocated import-light `models.py` (`AdminListingCreate`/`AdminListingUpdate`/`AdminListing`/`MediaUploadRequest`/`MediaUploadResponse`); extra="allow" rides public fields through to the db layer (single source of validation truth), while an `internal_*` key NOT in `SOURCING_FIELDS` is a 400 (typo guard). Response = staff view: full item minus storage keys, internals INCLUDED (internal API). `internal_sourcing_status` defaults `SOURCING_IN_PROGRESS` via `_build_item`.
 
 ### Step 33 — Implement `PUT /admin/listings/{id}`
-`[ ]` Update an existing listing, public or internal fields.
-**Notes:**
+`[x]` Update an existing listing, public or internal fields.
+**Notes:** Handler splits the patch by prefix — public → `db.listings.update_listing`, `internal_*` → `db.sourcing.update_sourcing` (each layer refuses the other half, so ownership is enforced in the db layer, not the handler). `internal_sourcing_status` is rejected here (400) — it moves only via dedicated transitions. 404 via `NotFoundError`; response is the merged fresh staff read.
 
 ### Step 34 — Implement archive/delete for listings
-`[ ]` Add a soft-delete or archive endpoint for listings no longer offered.
-**Notes:**
+`[x]` Add a soft-delete or archive endpoint for listings no longer offered.
+**Notes:** `DELETE /admin/listings/{id}` → `archive_listing` (status=ARCHIVED). Row survives for audit/history (`get_listing(include_internal=True)` still returns it); public detail 404s and lists filter it out. Response 200 with the archived staff view.
 
 ### Step 35 — Implement the staff photo/condition-report upload endpoint
-`[ ]` Accept image uploads to S3/LocalStack for car photos and the condition report scan.
-**Notes:**
+`[x]` Accept image uploads to S3/LocalStack for car photos and the condition report scan.
+**Notes:** `POST /admin/listings/{id}/media` `{kind: photo|condition_report, filename, content_type}` → `{key, upload_url}`. Presigned PUT (SigV4, 15 min) — no binary through the 6MB Lambda payload; symmetric to Step 29's presigned GET. Key format `<listing_id>/photo-<ts>-<sanitized-name>` / `<listing_id>/condition-report-<ts><ext>`; extension derived from a validated content-type allowlist (jpeg/png/webp/pdf), never from the filename. Key is attached at issuance (photos[] append / condition_report_image set); an abandoned upload only leaves a dead key (presigned GETs 404). Template: function policy `s3:PutObject` on MediaBucket (presigned PUTs authorize against the signer's perms); test round-trips a real PUT through LocalStack.
 
 ### Step 36 — Enforce staff-only access on all admin routes
-`[ ]` Confirm every `/admin/*` route requires the staff-role check from Step 25.
-**Notes:**
+`[x]` Confirm every `/admin/*` route requires the staff-role check from Step 25.
+**Notes:** Two layers: gateway `Auth: Authorizer: JwtAuth` on all four events (the authorizer requires the staff group for /admin/*) AND handler-level `require_staff` — sam local does not invoke Lambda authorizers, so the handler is the local gate (same as /auth/me). Enforced by `functions/admin-listings/test_template_guard.py`: every `/admin*` HttpApi event must carry JwtAuth + the PutObject policy must target MediaBucket; 401/403 paths covered in test_handler.py.
 
 ### Step 37 — Unit test the admin listings API
-`[ ]` Test create/update/archive/upload against DynamoDB Local + LocalStack.
-**Notes:**
+`[x]` Test create/update/archive/upload against DynamoDB Local + LocalStack.
+**Notes:** `test_handler.py` (20 tests): 401/403 per method, create with internals + derived vehicle_class + default sourcing status, catalog/type/required/unknown-internal_* 400s, malformed JSON, update split (public+internal in one PATCH, untouched fields survive), 404s, sourcing-status patch rejection, archive soft-delete + public view stays internal-free, media presign (real PUT round-trip vs LocalStack on disposable `keicarhub-test-func-media`, mirroring `func_table`), condition-report attach, filename/content-type validation. Spec: `admin` tag + 4 routes + 5 schemas via `generate_openapi.py` (regen'd; freshness/parity green). CORS AllowMethods += PUT/DELETE. Suite: 170 passed (was 148).
 
 ---
 

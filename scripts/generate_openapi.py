@@ -61,6 +61,7 @@ def build_spec():
     login = _load("keicarhub_login_models", ROOT / "backend/functions/login/models.py")
     me = _load("keicarhub_me_models", ROOT / "backend/functions/me/models.py")
     listings = _load("keicarhub_public_listings_models", ROOT / "backend/functions/public-listings/models.py")
+    admin = _load("keicarhub_admin_listings_models", ROOT / "backend/functions/admin-listings/models.py")
 
     listings_query_params = [
         {
@@ -87,6 +88,11 @@ def build_spec():
         },
     ]
 
+    listing_id_param = {
+        "name": "id", "in": "path", "required": True,
+        "schema": {"type": "string"}, "description": "listing_id",
+    }
+
     return {
         "openapi": "3.1.0",
         "info": {
@@ -108,6 +114,7 @@ def build_spec():
             {"name": "system", "description": "Liveness/smoke endpoints."},
             {"name": "auth", "description": "Customer identity (local mock in Phase 1, Cognito in Phase 2)."},
             {"name": "listings", "description": "Public vehicle listings (images via short-lived presigned S3 URLs)."},
+            {"name": "admin", "description": "Staff-only listings management. Internal auction/sourcing fields live HERE ONLY — never in public APIs (AGENTS.md rule 3). Requires the staff group."},
             {"name": "local-only", "description": "Exists only in local dev (Condition: IsLocal) — absent from prod."},
         ],
         "paths": {
@@ -242,6 +249,90 @@ def build_spec():
                     },
                 }
             },
+            "/admin/listings": {
+                "post": {
+                    "tags": ["admin"],
+                    "summary": "Create a listing (staff)",
+                    "operationId": "adminCreateListing",
+                    "security": [{"bearerAuth": []}],
+                    "description": "STAFF ONLY (JwtAuth requires the staff group; the handler re-checks). "
+                                   "Internal auction/sourcing fields are accepted AND echoed here by "
+                                   "design — AGENTS.md rule 3.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminListingCreate"}}},
+                    },
+                    "responses": {
+                        "201": _response("The created listing — staff view, internal fields included.",
+                                         {"$ref": "#/components/schemas/AdminListing"}),
+                        "400": _response("Invalid input (unknown model, bad listing_type, unknown internal_* field).", _ERROR),
+                        "401": _response("Missing/invalid token.", _ERROR),
+                        "403": _response("Token lacks the staff group.", _ERROR),
+                    },
+                }
+            },
+            "/admin/listings/{id}": {
+                "put": {
+                    "tags": ["admin"],
+                    "summary": "Patch a listing — public and/or internal_* fields (staff)",
+                    "operationId": "adminUpdateListing",
+                    "security": [{"bearerAuth": []}],
+                    "description": "STAFF ONLY. Public fields go to db.listings, internal_* to db.sourcing. "
+                                   "internal_sourcing_status is NOT patchable here — it moves only via its "
+                                   "dedicated transitions (WON/LOST gating).",
+                    "parameters": [listing_id_param],
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminListingUpdate"}}},
+                    },
+                    "responses": {
+                        "200": _response("The merged staff view.", {"$ref": "#/components/schemas/AdminListing"}),
+                        "400": _response("Invalid patch.", _ERROR),
+                        "401": _response("Missing/invalid token.", _ERROR),
+                        "403": _response("Token lacks the staff group.", _ERROR),
+                        "404": _response("Unknown listing id.", _ERROR),
+                    },
+                },
+                "delete": {
+                    "tags": ["admin"],
+                    "summary": "Archive (soft delete) a listing (staff)",
+                    "operationId": "adminArchiveListing",
+                    "security": [{"bearerAuth": []}],
+                    "description": "STAFF ONLY. Sets status=ARCHIVED — the row survives for audit/history "
+                                   "and disappears from public views.",
+                    "parameters": [listing_id_param],
+                    "responses": {
+                        "200": _response("The archived listing — staff view.", {"$ref": "#/components/schemas/AdminListing"}),
+                        "401": _response("Missing/invalid token.", _ERROR),
+                        "403": _response("Token lacks the staff group.", _ERROR),
+                        "404": _response("Unknown listing id.", _ERROR),
+                    },
+                },
+            },
+            "/admin/listings/{id}/media": {
+                "post": {
+                    "tags": ["admin"],
+                    "summary": "Presigned S3 upload URL; the key is attached immediately (staff)",
+                    "operationId": "adminUploadListingMedia",
+                    "security": [{"bearerAuth": []}],
+                    "description": "STAFF ONLY. The browser PUTs the file straight to S3 with the returned "
+                                   "URL (15-min SigV4) — no binary passes through the Lambda. The object "
+                                   "key is attached to the listing at issuance time.",
+                    "parameters": [listing_id_param],
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MediaUploadRequest"}}},
+                    },
+                    "responses": {
+                        "201": _response("Object key + presigned PUT URL.",
+                                         {"$ref": "#/components/schemas/MediaUploadResponse"}),
+                        "400": _response("Invalid kind/content_type/filename.", _ERROR),
+                        "401": _response("Missing/invalid token.", _ERROR),
+                        "403": _response("Token lacks the staff group.", _ERROR),
+                        "404": _response("Unknown listing id.", _ERROR),
+                    },
+                }
+            },
         },
         "components": {
             "securitySchemes": {
@@ -265,6 +356,11 @@ def build_spec():
                 "LoginResponse": _schema(login.LoginResponse),
                 "ListingPublic": _schema(listings.ListingPublic),
                 "ListingsResponse": _schema(listings.ListingsResponse),
+                "AdminListingCreate": _schema(admin.AdminListingCreate),
+                "AdminListingUpdate": _schema(admin.AdminListingUpdate),
+                "AdminListing": _schema(admin.AdminListing),
+                "MediaUploadRequest": _schema(admin.MediaUploadRequest),
+                "MediaUploadResponse": _schema(admin.MediaUploadResponse),
             },
         },
     }

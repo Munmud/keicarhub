@@ -63,7 +63,7 @@ Resources:
         AllowOrigins:
           - http://localhost:5173 # Vite dev server (Phase 2: parameterize with the real domain)
           - http://127.0.0.1:5173
-        AllowMethods: [GET, POST, OPTIONS]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
         AllowHeaders: [content-type, authorization]
       DefaultRouteSettings:
         ThrottlingBurstLimit: 50 # abuse guard (Step 110 formalizes limits)
@@ -397,6 +397,75 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /listings/{id}
             Method: GET
+
+  # --- Admin/staff listings (todo.md Steps 32-37) ---------------------------------
+  # Internal API: auction/sourcing vocabulary is allowed here BY DESIGN (AGENTS.md
+  # rule 3) and is never wired to a public route. Gateway-level JwtAuth (the
+  # authorizer requires the staff group for /admin/*) PLUS handler-level
+  # require_staff — sam local does not invoke authorizers, so the handler is the
+  # local gate (functions/admin-listings/test_handler.py enforces 401/403).
+
+  AdminListingsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-admin-listings
+      Description: >-
+        Staff-only listings management — create/update/archive listings
+        (internal sourcing fields included) and issue presigned media upload
+        URLs (todo.md Steps 32-35)
+      CodeUri: ../backend/functions/admin-listings
+      Handler: handler.handler
+      Layers:
+        - !Ref DbDataLayer
+        - !Ref AuthDataLayer
+      Policies: # presigned PUT URLs are authorized against the signer's permissions — needs PutObject
+        - Statement:
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub ${MediaBucket.Arn}/*
+      Environment:
+        Variables:
+          TABLE_NAME: !Sub keicarhub-${Stage}-main
+          DYNAMO_ENDPOINT: !Ref DynamoEndpoint
+          S3_ENDPOINT: !Ref S3Endpoint
+          MEDIA_BUCKET: !Sub keicarhub-${Stage}-media
+          AUTH_MODE: !Ref AuthMode
+          TOKEN_ISSUER: https://cognito-idp.ap-northeast-1.amazonaws.com/local-mock-pool
+          TOKEN_AUDIENCE: local-client
+          LOCAL_JWT_SECRET: local-dev-only-secret # local-only value by construction; prod uses real Cognito
+      Events:
+        CreateListing:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /admin/listings
+            Method: POST
+            Auth:
+              Authorizer: JwtAuth
+        UpdateListing:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /admin/listings/{id}
+            Method: PUT
+            Auth:
+              Authorizer: JwtAuth
+        ArchiveListing:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /admin/listings/{id}
+            Method: DELETE
+            Auth:
+              Authorizer: JwtAuth
+        UploadListingMedia:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /admin/listings/{id}/media
+            Method: POST
+            Auth:
+              Authorizer: JwtAuth
 
 Outputs:
   ApiBaseUrl:
