@@ -24,6 +24,8 @@ cd frontend; npm install; npm run dev     # http://localhost:5173
 
 # 4. Verify the full loop (Step 12)
 backend\.venv\Scripts\python.exe scripts\verify-local-loop.py
+# 5. Verify the auth flow: signup -> login -> protected /auth/me + denials (Step 26)
+backend\.venv\Scripts\python.exe scripts\verify-auth-flow.py
 ```
 
 Note: the local scripts pin a dummy AWS identity (`AWS_ACCESS_KEY_ID=local`, region `ap-northeast-1`).

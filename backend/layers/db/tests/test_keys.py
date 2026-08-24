@@ -36,6 +36,15 @@ def test_customer_email_gsi_lowercases_the_email():
     }
 
 
+def test_customer_sub_gsi_uses_the_sub_verbatim():
+    # Section C (todo.md Steps 22-25): login tokens carry a stable sub; gsi2 is the
+    # sub -> customer lookup so /auth/me never needs an email round-trip.
+    assert keys.customer_gsi2("11111111-2222-3333-4444-555555555555") == {
+        "gsi2pk": "SUB#11111111-2222-3333-4444-555555555555",
+        "gsi2sk": "CUSTOMER#11111111-2222-3333-4444-555555555555",
+    }
+
+
 def test_order_gsi_keys_end_with_the_order_id_same_instant_safety():
     assert keys.order_gsi2("c1", "2026-08-23T10:00:00Z", "o1") == {
         "gsi2pk": "CUSTOMER#c1",
@@ -52,6 +61,7 @@ def test_all_storage_attributes_stay_lowercase_docs_data_model_principle_2():
         keys.listing_keys("x"), keys.order_keys("x"), keys.customer_keys("x"),
         keys.listing_gsi1("T", "S", "t"), keys.listing_gsi2("m", "x"),
         keys.listing_gsi3("S", "x"), keys.customer_gsi1("e", "x"),
+        keys.customer_gsi2("s"),
         keys.order_gsi2("c", "t", "o"), keys.order_gsi3("S", "t", "o"),
         keys.payment_keys("o", "p"), keys.status_event_keys("o", "t"),
     ]

@@ -1,0 +1,6 @@
+# sam build: exclude test code and caches from the layer artifact (they must never ship to Lambda)
+tests/
+*.md
+__pycache__/
+*.py[cod]
+.pytest_cache/

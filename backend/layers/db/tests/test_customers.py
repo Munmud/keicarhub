@@ -65,3 +65,33 @@ def test_update_customer_patches_fields_and_rebuilds_email_gsi(table):
 def test_update_customer_rejects_unknown_ids(table):
     with pytest.raises(NotFoundError, match="not found"):
         customers.update_customer(table, "ghost", {"name": "x"})
+
+
+# --- Section C: cognito_sub linkage (todo.md Steps 22-25) -----------------------
+
+def test_create_customer_writes_the_sub_gsi_and_is_found_by_sub(table):
+    sub = "11111111-2222-3333-4444-555555555555"
+    customers.create_customer(
+        table, {"customer_id": "c-sub", "email": "sub@example.jp", "name": "Sub", "cognito_sub": sub}
+    )
+    hit = customers.get_customer_by_sub(table, sub)
+    assert hit is not None
+    assert hit["customer_id"] == "c-sub"
+    assert hit["cognito_sub"] == sub
+
+
+def test_get_customer_by_sub_returns_none_without_a_sub_or_when_unknown(table):
+    assert customers.get_customer_by_sub(table, None) is None
+    assert customers.get_customer_by_sub(table, "ghost-sub") is None
+    customers.create_customer(table, {"customer_id": "c-nosub", "email": "nosub@example.jp", "name": "N"})
+    assert customers.get_customer_by_sub(table, None) is None
+
+
+def test_update_customer_links_a_sub_and_rebuilds_the_sub_gsi(table):
+    customers.create_customer(
+        table, {"customer_id": "c-link", "email": "link@example.jp", "name": "Link"}
+    )
+    updated = customers.update_customer(table, "c-link", {"cognito_sub": "sub-link-1"})
+    assert updated["cognito_sub"] == "sub-link-1"
+    assert updated["gsi2pk"] == "SUB#sub-link-1"
+    assert customers.get_customer_by_sub(table, "sub-link-1")["customer_id"] == "c-link"

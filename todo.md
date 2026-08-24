@@ -108,28 +108,28 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 ## SECTION C: Authentication
 
 ### Step 21 — Define the Cognito User Pool in the template
-`[ ]` Add a Cognito User Pool resource (with a staff group) to `template.yaml` for eventual deployment; local dev continues using the Step 6 mock issuer in the meantime.
-**Notes:**
+`[x]` Add a Cognito User Pool resource (with a staff group) to `template.yaml` for eventual deployment; local dev continues using the Step 6 mock issuer in the meantime.
+**Notes:** UserPool + public SPA UserPoolClient (`ALLOW_USER_PASSWORD_AUTH`/`ALLOW_REFRESH_TOKEN_AUTH`, `GenerateSecret: false`, `PreventUserExistenceErrors`) + `staff` UserPoolGroup + `AuthMode`/`SiteUrl` params + pool/client Outputs. Guarded by `layers/auth/tests/test_template_auth.py`; `sam validate` clean.
 
 ### Step 22 — Implement the signup Lambda
-`[ ]` Build the customer signup endpoint (mocked locally per Step 6).
-**Notes:**
+`[x]` Build the customer signup endpoint (mocked locally per Step 6).
+**Notes:** `POST /auth/signup` — local mode creates the customer with a generated `cognito_sub` (password ignored, ADR-001); `AUTH_MODE=cognito` proxies the pool `sign_up` first (Stubber-tested). Duplicate email → 400. First `Layers: [!Ref DbDataLayer]` consumer.
 
 ### Step 23 — Implement the login Lambda
-`[ ]` Build the customer login endpoint, issuing a signed token.
-**Notes:**
+`[x]` Build the customer login endpoint, issuing a signed token.
+**Notes:** `POST /auth/login` — local mode mints an HS256 ID-token-shaped JWT via `auth.tokens.issue_token` (sub = the row's `cognito_sub`, `groups=["customers"]`, 1h TTL); unknown email → generic 401. Cognito mode = `USER_PASSWORD_AUTH` + lazy sub relink via `customers.update_customer` (Stubber-tested).
 
 ### Step 24 — Implement the JWT verification authorizer
-`[ ]` Build a Lambda authorizer (or middleware) that verifies tokens on protected routes.
-**Notes:**
+`[x]` Build a Lambda authorizer (or middleware) that verifies tokens on protected routes.
+**Notes:** New shared layer `layers/auth` (`tokens.py`: issue/verify/claims_from_event/require_staff; PyJWT via per-function `requirements.txt` — SAM installs function deps only, NEVER layer deps). HttpApi Lambda authorizer `JwtAuth` (payload 2.0 + simple responses, scalar context with comma-joined groups) protects `GET /auth/me`. sam local SKIPS the authorizer ("Unable to parse the Lambda ARN", #7613) → `claims_from_event` falls back to verifying the `Authorization` header in the handler — same checks, defense in depth.
 
 ### Step 25 — Implement staff/admin role checking
-`[ ]` Extend the authorizer to check a staff-group claim, gating all `/admin/*` routes.
-**Notes:**
+`[x]` Extend the authorizer to check a staff-group claim, gating all `/admin/*` routes.
+**Notes:** `require_staff`/`groups_of` in `auth.tokens`; the authorizer denies `isAuthorized: false` for `/admin` and `/admin/*` unless `staff` ∈ `cognito:groups` (unit-tested; e2e lands with the first admin route in Step 31+ — sam local doesn't invoke authorizers, see Step 24 note).
 
 ### Step 26 — Test the full auth flow locally
-`[ ]` Script signup → login → call a protected route, confirming the token is accepted and rejected correctly when missing/invalid.
-**Notes:**
+`[x]` Script signup → login → call a protected route, confirming the token is accepted and rejected correctly when missing/invalid.
+**Notes:** `scripts/verify-auth-flow.py` (stdlib urllib+hmac): signup 201 → duplicate 400 → login (stable sub, groups, 1h TTL) → `/auth/me` 200 with token → 401 with no/garbage/HMAC-crafted-EXPIRED token → local-issuer staff token accepted. 8/8 PASS against sam local; `verify-local-loop.py` still 4/4.
 
 ---
 

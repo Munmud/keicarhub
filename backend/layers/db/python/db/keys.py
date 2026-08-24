@@ -41,9 +41,14 @@ def listing_gsi3(sourcing_status, listing_id):
     return {"gsi3pk": f"SOURCINGSTATUS#{sourcing_status}", "gsi3sk": f"LISTING#{listing_id}"}
 
 
-# Customers: gsi1 = email lookup. Emails are lowercased so lookups are case-insensitive.
+# Customers: gsi1 = email lookup; gsi2 = token-sub lookup (Section C).
+# Emails are lowercased so lookups are case-insensitive; subs are used verbatim.
 def customer_gsi1(email, customer_id):
     return {"gsi1pk": f"EMAIL#{str(email).lower()}", "gsi1sk": f"CUSTOMER#{customer_id}"}
+
+
+def customer_gsi2(cognito_sub):
+    return {"gsi2pk": f"SUB#{cognito_sub}", "gsi2sk": f"CUSTOMER#{cognito_sub}"}
 
 
 # Orders: gsi2 = customer's history (newest first); gsi3 = staff queue by internal status.

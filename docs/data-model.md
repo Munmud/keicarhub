@@ -24,7 +24,7 @@ Three GSIs, attribute names **shared across entity types** (classic single-table
 | Index | PK attr | SK attr | Used by |
 |---|---|---|---|
 | `gsi1` | `gsi1pk` | `gsi1sk` | Public listing browse by type (newest first, ACTIVE); customer lookup by email |
-| `gsi2` | `gsi2pk` | `gsi2sk` | Public listing filter by model; customer's order history (newest first) |
+| `gsi2` | `gsi2pk` | `gsi2sk` | Public listing filter by model; customer's order history (newest first); customer lookup by token sub |
 | `gsi3` | `gsi3pk` | `gsi3sk` | Staff queues: listings by sourcing status, orders by internal status |
 
 ## 3. Entity: Listing
@@ -100,12 +100,13 @@ Three GSIs, attribute names **shared across entity types** (classic single-table
 | `email` | String | Lowercased on write |
 | `name` | String | |
 | `phone` | String\|null | |
-| `cognito_sub` | String | Linked in Section C (auth) |
+| `cognito_sub` | String | Token `sub` — written at signup, relinked to the real pool sub on first Cognito login (Section C) |
 | `created_at` / `updated_at` | String (ISO 8601) | |
 
 | Index | GSI PK | GSI SK | Access pattern |
 |---|---|---|---|
 | `gsi1` | `EMAIL#<email>` | `CUSTOMER#<customer_id>` | Login / signup conflict check |
+| `gsi2` | `SUB#<cognito_sub>` | `CUSTOMER#<cognito_sub>` | `GET /auth/me` — token sub → customer (Section C). **Sparse**: only rows with a linked sub appear |
 
 Email **uniqueness**: the data-access layer pre-checks `gsi1` and the create is conditioned on the item not existing. A same-instant duplicate email across two creates is a theoretical race; acceptable at this scale (documented, revisit if ever needed — the fix would be a dedicated `EMAIL#` uniqueness item in a transaction).
 

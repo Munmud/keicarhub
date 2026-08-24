@@ -14,7 +14,9 @@ from .serialize import to_public
 from .listings import now_iso
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-UPDATABLE_FIELDS = ["email", "name", "phone"]
+# cognito_sub joins the updatable set in Section C: login links the pool's real
+# sub to the row (signup writes a placeholder before pool confirmation).
+UPDATABLE_FIELDS = ["email", "name", "phone", "cognito_sub"]
 
 
 def create_customer(table, data):
@@ -39,6 +41,8 @@ def create_customer(table, data):
         "updated_at": created_at,
         **keys.customer_keys(customer_id),
         **keys.customer_gsi1(email, customer_id),
+        # Sparse by design: only customers with a linked sub appear in gsi2.
+        **(keys.customer_gsi2(data["cognito_sub"]) if data.get("cognito_sub") else {}),
     }
     try:
         table.put_item(Item=item, ConditionExpression="attribute_not_exists(pk)")
@@ -70,6 +74,21 @@ def get_customer_by_email(table, email):
     return items[0] if items else None  # None when unknown
 
 
+# Token-sub lookup via gsi2 (Section C) — /auth/me resolves sub -> customer
+# without an email round-trip. Returns the FULL item (internal caller) or None.
+def get_customer_by_sub(table, cognito_sub):
+    if not cognito_sub:
+        return None
+    items = (
+        table.query(
+            IndexName="gsi2",
+            KeyConditionExpression=Key("gsi2pk").eq(f"SUB#{cognito_sub}"),
+        ).get("Items")
+        or []
+    )
+    return items[0] if items else None
+
+
 # Read-modify-write: simplest correct way to rebuild the email GSI on change.
 def update_customer(table, customer_id, patch):
     current = table.get_item(Key=keys.customer_keys(customer_id)).get("Item")
@@ -89,5 +108,10 @@ def update_customer(table, customer_id, patch):
         **keys.customer_keys(customer_id),
         **keys.customer_gsi1(email, customer_id),
     }
+    # Keep gsi2 in lockstep with the linked sub (drop stale keys, re-add if any).
+    item.pop("gsi2pk", None)
+    item.pop("gsi2sk", None)
+    if item.get("cognito_sub"):
+        item.update(keys.customer_gsi2(item["cognito_sub"]))
     table.put_item(Item=item)
     return item

@@ -1,0 +1,4 @@
+# PyJWT for the auth layer's token code. SAM installs FUNCTION requirements only —
+# never layer deps (the layer ships as pure source). Phase 2 bumps this to
+# PyJWT[crypto]>=2.8,<3 for the RS256/JWKS path.
+PyJWT>=2.8,<3

@@ -31,6 +31,18 @@ Parameters:
       string as "no override" and the SDK uses the real AWS endpoint. NOTE: plain !Ref parameters in
       Environment.Variables resolve reliably in sam local; Fn::If inside env vars does NOT (verified
       the hard way — the variable silently never reaches the container).
+  AuthMode:
+    Type: String
+    Default: local
+    AllowedValues: [local, cognito]
+    Description: >
+      local = tokens are HS256-mocked by the app itself (Phase 1, docs/decisions/local-auth.md).
+      cognito = real Cognito USER_PASSWORD_AUTH flows against the UserPool (Phase 2). Plain !Ref
+      into env vars — the ONLY local/prod switch for auth (AGENTS.md rule 4).
+  SiteUrl:
+    Type: String
+    Default: http://localhost:5173
+    Description: SPA origin — Cognito client callback/logout URLs (localhost:5173 in Phase 1, real domain in Phase 2).
 
 Conditions:
   IsLocal: !Equals [!Ref Stage, local]
@@ -49,6 +61,17 @@ Resources:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 50 # abuse guard (Step 110 formalizes limits)
         ThrottlingRateLimit: 25
+      Auth:
+        Authorizers:
+          JwtAuth: # Lambda authorizer, payload 2.0 + simple responses (todo.md Step 24).
+            # NOTE: NO IdentitySource — SAM restricts it to OAuth2 authorizers; a Lambda
+            # authorizer receives the whole request (headers included) by default.
+            FunctionArn: !GetAtt AuthorizerFunction.Arn
+            AuthorizerPayloadFormatVersion: "2.0"
+            EnableSimpleResponses: true
+        # NOTE: deliberately NO DefaultAuthorizer — open routes (/hello, /health,
+        # /auth/signup, /auth/login...) stay open; each protected route opts in via
+        # Auth: {Authorizer: JwtAuth} (sam local emulates this per-route since 1.151).
 
   # --- Data layer (single-table DynamoDB + S3 media) --------------------------
   MainTable:
@@ -127,15 +150,45 @@ Resources:
       CompatibleRuntimes: [python3.13]
       RetentionPolicy: Delete
 
-  # --- Auth (placeholder; real Cognito replaces the local mock issuer in Phase 2) ---
+  # --- Shared auth Lambda layer (todo.md Steps 22-25) ---------------------------
+  AuthDataLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub keicarhub-${Stage}-auth
+      Description: Token issue/verify + claims extraction (auth.tokens) — PyJWT, Cognito ID-token shape. See docs/decisions/local-auth.md.
+      ContentUri: ../backend/layers/auth
+      CompatibleRuntimes: [python3.13]
+      RetentionPolicy: Delete
+
+  # --- Auth (todo.md Step 21: real Cognito, declared now, used from Phase 2; local
+  #     dev keeps the Step 6 mock issuer — docs/decisions/local-auth.md) ---------
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
       UserPoolName: !Sub keicarhub-${Stage}-users
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
-      # User pool client + staff group added in Section C (todo.md Step 21).
-      # Local dev uses the mock issuer below instead — see docs/decisions/local-auth.md.
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub keicarhub-${Stage}-spa
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false # public SPA client — no client secret in browser code
+      ExplicitAuthFlows: # USER_PASSWORD_AUTH (SPA sign-in) + refresh, per Step 22/23
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: true # do not leak which emails have accounts
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Ref SiteUrl]
+      LogoutURLs: [!Ref SiteUrl]
+
+  StaffGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: staff # gates /admin/* routes — todo.md Step 25 (cognito:groups claim)
+      Description: Staff/admin role; membership is granted manually in the pool.
+      UserPoolId: !Ref UserPool
 
   # --- Functions ---------------------------------------------------------------
   HelloFunction:
@@ -198,6 +251,106 @@ Resources:
             Path: /local-auth/token
             Method: POST
 
+  # --- Auth endpoints (todo.md Steps 22-25) --------------------------------------
+  # AUTH_MODE is a plain !Ref parameter (local HS256 mock vs real Cognito) — the
+  # ONLY local/prod switch. COGNITO_CLIENT_ID / USER_POOL_ID are !Ref-to-resource:
+  # prod gets real ids; sam local injects the logical id, harmless because the
+  # local branch never reads them (same pattern as TABLE_NAME).
+
+  SignupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-signup
+      Description: Customer signup — POST /auth/signup (todo.md Step 22)
+      CodeUri: ../backend/functions/signup
+      Handler: handler.handler
+      Layers:
+        - !Ref DbDataLayer
+      Environment:
+        Variables:
+          TABLE_NAME: !Sub keicarhub-${Stage}-main
+          DYNAMO_ENDPOINT: !Ref DynamoEndpoint
+          AUTH_MODE: !Ref AuthMode
+          COGNITO_CLIENT_ID: !Ref UserPoolClient
+      Events:
+        Signup:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /auth/signup
+            Method: POST
+
+  LoginFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-login
+      Description: Customer login — POST /auth/login (todo.md Step 23)
+      CodeUri: ../backend/functions/login
+      Handler: handler.handler
+      Layers:
+        - !Ref DbDataLayer
+        - !Ref AuthDataLayer
+      Environment:
+        Variables:
+          TABLE_NAME: !Sub keicarhub-${Stage}-main
+          DYNAMO_ENDPOINT: !Ref DynamoEndpoint
+          AUTH_MODE: !Ref AuthMode
+          COGNITO_CLIENT_ID: !Ref UserPoolClient
+          TOKEN_ISSUER: https://cognito-idp.ap-northeast-1.amazonaws.com/local-mock-pool
+          TOKEN_AUDIENCE: local-client
+          LOCAL_JWT_SECRET: local-dev-only-secret # local-only value by construction; prod uses real Cognito
+      Events:
+        Login:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /auth/login
+            Method: POST
+
+  MeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-me
+      Description: Current customer profile — GET /auth/me, first protected route (todo.md Step 24)
+      CodeUri: ../backend/functions/me
+      Handler: handler.handler
+      Layers:
+        - !Ref DbDataLayer
+        - !Ref AuthDataLayer
+      Environment:
+        Variables:
+          TABLE_NAME: !Sub keicarhub-${Stage}-main
+          DYNAMO_ENDPOINT: !Ref DynamoEndpoint
+          AUTH_MODE: !Ref AuthMode
+          TOKEN_ISSUER: https://cognito-idp.ap-northeast-1.amazonaws.com/local-mock-pool
+          TOKEN_AUDIENCE: local-client
+          LOCAL_JWT_SECRET: local-dev-only-secret # local-only value by construction; prod uses real Cognito
+      Events:
+        Me:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /auth/me
+            Method: GET
+            Auth:
+              Authorizer: JwtAuth
+
+  AuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub keicarhub-${Stage}-authorizer
+      Description: HTTP API Lambda authorizer — verifies the bearer token, gates /admin/* on the staff group (todo.md Steps 24/25)
+      CodeUri: ../backend/functions/authorizer
+      Handler: handler.handler
+      Layers:
+        - !Ref AuthDataLayer
+      Environment:
+        Variables:
+          AUTH_MODE: !Ref AuthMode
+          TOKEN_ISSUER: https://cognito-idp.ap-northeast-1.amazonaws.com/local-mock-pool
+          TOKEN_AUDIENCE: local-client
+          LOCAL_JWT_SECRET: local-dev-only-secret # local-only value by construction; prod uses real Cognito
+
 Outputs:
   ApiBaseUrl:
     Description: HTTP API base URL
@@ -205,3 +358,9 @@ Outputs:
   MainTableName:
     Description: Name of the single-table DynamoDB table
     Value: !Ref MainTable
+  UserPoolId:
+    Description: Cognito User Pool id (used from Phase 2 — AuthMode=cognito)
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Description: Cognito SPA client id (used from Phase 2 — AuthMode=cognito)
+    Value: !Ref UserPoolClient
