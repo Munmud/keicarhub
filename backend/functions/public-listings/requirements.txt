@@ -1,0 +1,4 @@
+# Colocated models.py (pydantic) for query/response typing + OpenAPI generation
+# (docs/decisions/api-contracts-pydantic-openapi.md). Pure Python — no binary wheels.
+# SAM installs FUNCTION requirements only — never layer deps.
+pydantic>=2,<3

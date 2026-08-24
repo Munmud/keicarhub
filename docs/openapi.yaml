@@ -1,0 +1,487 @@
+openapi: 3.1.0
+info:
+  title: keicarhub.com API
+  version: 1.0.0
+  description: 'Public + auth surface of the keicarhub marketplace SPA. Contract tests:
+
+    backend/tests/test_openapi.py keeps this file fresh against the pydantic models
+
+    the handlers validate with, and in parity with infra/template.yaml routes.
+
+    Customers only ever see In Stock / Pre-Order — auction/sourcing terms are
+
+    internal-only (AGENTS.md rule 3).'
+servers:
+- url: http://localhost:3000
+  description: sam local (Phase 1 — scripts/start-local-api.ps1)
+- url: https://REPLACE-ME.execute-api.ap-northeast-1.amazonaws.com
+  description: prod (Phase 2)
+tags:
+- name: system
+  description: Liveness/smoke endpoints.
+- name: auth
+  description: Customer identity (local mock in Phase 1, Cognito in Phase 2).
+- name: listings
+  description: Public vehicle listings (images via short-lived presigned S3 URLs).
+- name: local-only
+  description: 'Exists only in local dev (Condition: IsLocal) — absent from prod.'
+paths:
+  /hello:
+    get:
+      tags:
+      - system
+      summary: Smoke check
+      operationId: hello
+      responses:
+        '200':
+          description: Static hello payload with the request id.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  requestId:
+                    type: string
+  /health:
+    get:
+      tags:
+      - system
+      summary: Readiness probe (hits the table)
+      operationId: health
+      responses:
+        '200':
+          description: Table reachable + item count.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  table:
+                    type: string
+                  itemCount:
+                    type: integer
+  /local-auth/token:
+    post:
+      tags:
+      - local-only
+      summary: LOCAL-ONLY mock JWT issuer (docs/decisions/local-auth.md)
+      description: 'Mints an HS256 ID-token-shaped JWT with ARBITRARY groups for local dev (staff simulation).
+        Condition: IsLocal — physically absent from prod deployments; never call from app code shipped
+        to customers.'
+      operationId: localAuthToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  description: Any string containing '@'.
+                groups:
+                  type: array
+                  items:
+                    type: string
+                  description: Defaults to ['customers'].
+      responses:
+        '200':
+          description: Issued token.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+        '400':
+          description: Missing/invalid email.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/signup:
+    post:
+      tags:
+      - auth
+      summary: Create a customer account
+      operationId: signup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+      responses:
+        '201':
+          description: The created customer (public shape).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerPublic'
+        '400':
+          description: Invalid/duplicate input.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags:
+      - auth
+      summary: 'Log in (local mode: email only; cognito mode: email+password)'
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Token + the customer (public shape).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Missing email / malformed body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Invalid credentials (generic — never leaks existence).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/me:
+    get:
+      tags:
+      - auth
+      summary: The current customer's profile
+      operationId: me
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The linked customer (public shape).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerPublic'
+        '401':
+          description: Missing/invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Valid token but no linked customer row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /listings:
+    get:
+      tags:
+      - listings
+      summary: Browse public listings
+      operationId: listListings
+      parameters:
+      - name: type
+        in: query
+        required: false
+        description: Customer-facing alias of listing_type. In Stock / Pre-Order only — auction/sourcing
+          vocabulary never appears in the public API.
+        schema:
+          type: string
+          enum:
+          - IN_STOCK
+          - PRE_ORDER
+      - name: model
+        in: query
+        required: false
+        description: Exact canonical model name (docs/study/vehicle-catalog.md).
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        description: Cap the number of items returned.
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Newest-first listings; images are short-lived presigned S3 URLs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListingsResponse'
+        '400':
+          description: Bad query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /listings/{id}:
+    get:
+      tags:
+      - listings
+      summary: One public listing
+      operationId: getListing
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: listing_id
+      responses:
+        '200':
+          description: The listing (archived listings 404 — they don't exist publicly).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListingPublic'
+        '404':
+          description: Unknown listing id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito ID token (prod) / local mock token (Phase 1) — verified by the JwtAuth Lambda
+        authorizer.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+      - error
+    SignupRequest:
+      properties:
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Email
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Name
+        phone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Phone
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Password
+      type: object
+    LoginRequest:
+      properties:
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Email
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Password
+      type: object
+    CustomerPublic:
+      additionalProperties: true
+      properties:
+        customer_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Customer Id
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Email
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Name
+        phone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Phone
+        cognito_sub:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Cognito Sub
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Created At
+        updated_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Updated At
+      type: object
+    LoginResponse:
+      properties:
+        token:
+          title: Token
+          type: string
+        expires_in:
+          title: Expires In
+          type: integer
+        customer:
+          $ref: '#/components/schemas/CustomerPublic'
+      required:
+      - token
+      - expires_in
+      - customer
+      type: object
+    ListingPublic:
+      additionalProperties: true
+      description: 'One public listing (db.listings'' to_public shape — internal_*/storage keys
+
+        are already stripped upstream). extra=allow: the db layer''s public shape stays
+
+        the source of truth; declared fields document it and Decimal-proof the numbers.'
+      properties:
+        listing_id:
+          title: Listing Id
+          type: string
+        model:
+          title: Model
+          type: string
+        listing_type:
+          title: Listing Type
+          type: string
+        estimated_total_price_yen:
+          title: Estimated Total Price Yen
+          type: integer
+        status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Status
+        vehicle_class:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Vehicle Class
+        model_year:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Model Year
+        mileage_km:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Mileage Km
+        color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Color
+        transmission:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Transmission
+        photos:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Photos
+        condition_report_image:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Condition Report Image
+        condition_grade:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Condition Grade
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Created At
+        updated_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Updated At
+      required:
+      - listing_id
+      - model
+      - listing_type
+      - estimated_total_price_yen
+      type: object
+    ListingsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ListingPublic'
+          title: Items
+          type: array
+        count:
+          title: Count
+          type: integer
+      required:
+      - items
+      - count
+      type: object

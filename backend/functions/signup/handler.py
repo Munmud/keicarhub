@@ -10,17 +10,36 @@ Response contract (public — auction/sourcing terms must never appear here):
 201 {"customer": ...} on success; 400 {"error": ...} for bad/duplicate input.
 """
 
+import importlib.util
 import json
 import os
 import uuid
+from pathlib import Path
 
 import boto3
 from botocore.exceptions import ClientError
+from pydantic import ValidationError as PydanticValidationError
 
 from db import customers
 from db.client import create_resource
 from db.errors import ValidationError
 from db.serialize import to_public
+
+# Colocated pydantic contracts, loaded under a UNIQUE module name — resolves both
+# in Lambda (flat /var/task) and under pytest's importlib-mode sibling loads.
+_MODELS_SPEC = importlib.util.spec_from_file_location(
+    "keicarhub_signup_models", str(Path(__file__).resolve().parent / "models.py")
+)
+models = importlib.util.module_from_spec(_MODELS_SPEC)
+_MODELS_SPEC.loader.exec_module(models)
+
+
+def _format_validation_error(err):
+    parts = []
+    for error in err.errors():
+        loc = ".".join(str(piece) for piece in error["loc"])
+        parts.append(f"{loc}: {error['msg']}")
+    return "; ".join(parts)
 
 
 class _HttpError(Exception):
@@ -84,28 +103,31 @@ def _sign_up_cognito(email, password, name, phone):
 def handler(event, context):
     try:
         body = _parse_body(event)
+        request = models.SignupRequest.model_validate(body)  # types only — business rules stay in the db layer
         if os.environ.get("AUTH_MODE", "local") == "cognito":
-            password = body.get("password")
+            password = request.password
             if not isinstance(password, str) or len(password) < 6:
                 raise _HttpError(400, "password is required (at least 6 characters)")
             _sign_up_cognito(
-                str(body.get("email") or "").lower(),
+                str(request.email or "").lower(),
                 password,
-                str(body.get("name") or ""),
-                body.get("phone"),
+                str(request.name or ""),
+                request.phone,
             )
         item = customers.create_customer(
             _table(),
             {
-                "email": body.get("email"),
-                "name": body.get("name"),
-                "phone": body.get("phone"),
+                "email": request.email,
+                "name": request.name,
+                "phone": request.phone,
                 "cognito_sub": str(uuid.uuid4()),  # placeholder until first login links the real sub
             },
         )
-        return _response(201, to_public(item))
+        return _response(201, models.CustomerPublic.model_validate(to_public(item)).model_dump(mode="json"))
     except _HttpError as err:
         return _response(err.status_code, {"error": str(err)})
+    except PydanticValidationError as err:
+        return _response(400, {"error": _format_validation_error(err)})
     except ValidationError as err:
         return _response(400, {"error": str(err)})
     except Exception as err:  # noqa: BLE001 — catch-all mirrors local-issuer

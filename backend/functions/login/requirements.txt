@@ -2,4 +2,7 @@
 # never layer deps (verified the hard way: the layer is mounted as pure source by sam
 # local AND zipped as-is for prod). PyJWT>=2.8,<3 (pure Python). Phase 2 bumps this to
 # PyJWT[crypto]>=2.8,<3 for the RS256/JWKS path.
+# models.py (pydantic) for request/response typing + OpenAPI generation
+# (docs/decisions/api-contracts-pydantic-openapi.md).
 PyJWT>=2.8,<3
+pydantic>=2,<3

@@ -155,7 +155,12 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 `[x]` Write a test asserting that no public API response ever contains an auction site name, lot number, bid amount, bid deadline, or the literal word "auction" — a real automated safeguard for the hidden-auction rule, not just a naming convention.
 **Notes:** `test_no_auction_leakage.py`: seeds a listing with juicy internals (AUCNET site, lot 78711, target bid, deadline, notes containing "auction"), then checks raw-body terms + parsed values + storage keys on BOTH endpoints, plus a source guard that the handler never imports db.sourcing.
 
+### Addendum 2026-08-24 (client-approved, outside the step track) — pydantic edge validation + generated OpenAPI spec
+`[x]` Retrofit all tested endpoints with colocated pydantic `models.py`; generate `docs/openapi.yaml` from those same models (spec file only — no swagger page; view at editor.swagger.io).
+**Notes:** Behavior-preserving — all 142 pre-existing tests stayed green unedited (pydantic `ValidationError` → 400 `field: msg`; tested tokens `listing_type`/`catalog`/`limit` + exact 401/404 strings preserved; `model_dump(mode="json")` handles Decimals). `scripts/generate_openapi.py` regenerates the spec (OpenAPI 3.1, 8 routes, `$defs` lifted to components, `/local-auth/token` tagged local-only); `backend/tests/test_openapi.py` (6 tests) enforces freshness, template↔spec route parity, `$ref` resolution, `?type=`→`listing_type` alias and Decimal-as-number. Deps: pydantic in each function's `requirements.txt` (+ dev), layers stay pure-source. ADR: `docs/decisions/api-contracts-pydantic-openapi.md`.
+
 ---
+
 
 ## SECTION E: Admin/Staff Listings API (Internal, Hidden)
 

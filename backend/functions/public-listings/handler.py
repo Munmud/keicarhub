@@ -13,27 +13,49 @@ appear in lists.
 """
 
 import decimal
+import importlib.util
 import json
 import os
+from pathlib import Path
 
 import boto3
 from botocore.config import Config
+from pydantic import ValidationError as PydanticValidationError
 
-from db import catalog, listings
+from db import listings
 from db.client import create_resource
 from db.errors import ValidationError
+
+# Colocated pydantic contracts, loaded under a UNIQUE module name — resolves both
+# in Lambda (flat /var/task) and under pytest's importlib-mode sibling loads
+# (functions share the models.py basename, so a bare `import models` would collide).
+_MODELS_SPEC = importlib.util.spec_from_file_location(
+    "keicarhub_public_listings_models", str(Path(__file__).resolve().parent / "models.py")
+)
+models = importlib.util.module_from_spec(_MODELS_SPEC)
+_MODELS_SPEC.loader.exec_module(models)
 
 URL_EXPIRY_SECONDS = 3600
 
 
 class _JsonEncoder(json.JSONEncoder):
-    """DynamoDB returns numbers as Decimal — json.dumps chokes on it. Keep the
-    JSON number type (int when integral, float otherwise), don't stringify."""
+    """Belt-and-braces over model_dump(mode="json"): any Decimal reaching the
+    encoder via an extra (undeclared) field still serializes as a JSON number."""
 
     def default(self, o):
         if isinstance(o, decimal.Decimal):
             return int(o) if o == o.to_integral_value() else float(o)
         return super().default(o)
+
+
+def _format_validation_error(err):
+    # "field: message; field: message" — keeps the public field names (listing_type,
+    # model, limit) in 400 bodies, matching the tested contract.
+    parts = []
+    for error in err.errors():
+        loc = ".".join(str(piece) for piece in error["loc"])
+        parts.append(f"{loc}: {error['msg']}")
+    return "; ".join(parts)
 
 
 def _response(status_code, payload):
@@ -88,45 +110,28 @@ def _browse_all_types(table):
     return sorted(items, key=lambda item: item["created_at"], reverse=True)
 
 
-def _parse_limit(raw):
-    try:
-        limit = int(raw)
-    except (TypeError, ValueError) as err:
-        raise ValidationError(f"limit must be a positive integer (got '{raw}')") from err
-    if limit < 1:
-        raise ValidationError(f"limit must be a positive integer (got '{raw}')")
-    return limit
-
-
-def _list(query):
-    listing_type = query.get("type") or None
-    model = query.get("model") or None
-
-    if listing_type is not None and listing_type not in listings.LISTING_TYPES:
-        raise ValidationError(
-            f"listing_type must be one of: {' | '.join(listings.LISTING_TYPES)}"
-        )
-    if model is not None and not catalog.is_known_model(model):
-        raise ValidationError(
-            f"model '{model}' is not in the canonical catalog (docs/study/vehicle-catalog.md)"
-        )
+def _list(raw_query):
+    # Single validation point: catalog/type/limit rules live in models.py (pydantic)
+    # and are mirrored into docs/openapi.yaml by scripts/generate_openapi.py.
+    query = models.ListingsQuery.model_validate(raw_query or {})
 
     table = _table()
-    if model:
-        items = listings.list_listings_by_model(table, model)
-        if listing_type:
-            items = [i for i in items if i["listing_type"] == listing_type]
-    elif listing_type:
-        items = listings.list_listings(table, listing_type=listing_type)
+    if query.model:
+        items = listings.list_listings_by_model(table, query.model)
+        if query.listing_type:
+            items = [i for i in items if i["listing_type"] == query.listing_type]
+    elif query.listing_type:
+        items = listings.list_listings(table, listing_type=query.listing_type)
     else:
         items = _browse_all_types(table)
 
-    if query.get("limit"):
-        items = items[: _parse_limit(query["limit"])]
+    if query.limit:
+        items = items[: query.limit]
 
     client = _s3_client()
     items = [_resolve_images(item, client) for item in items]
-    return _response(200, {"items": items, "count": len(items)})
+    payload = models.ListingsResponse.model_validate({"items": items, "count": len(items)})
+    return _response(200, payload.model_dump(mode="json"))
 
 
 def _detail(listing_id):
@@ -134,7 +139,8 @@ def _detail(listing_id):
     if item is None or item.get("status") == "ARCHIVED":
         # same body for unknown and archived — archived listings simply don't exist publicly
         return _response(404, {"error": f"listing {listing_id} not found"})
-    return _response(200, _resolve_images(item, _s3_client()))
+    payload = models.ListingPublic.model_validate(_resolve_images(item, _s3_client()))
+    return _response(200, payload.model_dump(mode="json"))
 
 
 def handler(event, context):
@@ -143,6 +149,8 @@ def handler(event, context):
         if listing_id:
             return _detail(listing_id)
         return _list((event or {}).get("queryStringParameters") or {})
+    except PydanticValidationError as err:
+        return _response(400, {"error": _format_validation_error(err)})
     except ValidationError as err:
         return _response(400, {"error": str(err)})
     except Exception as err:  # noqa: BLE001 — catch-all mirrors signup/me

@@ -26,6 +26,9 @@ cd frontend; npm install; npm run dev     # http://localhost:5173
 backend\.venv\Scripts\python.exe scripts\verify-local-loop.py
 # 5. Verify the auth flow: signup -> login -> protected /auth/me + denials (Step 26)
 backend\.venv\Scripts\python.exe scripts\verify-auth-flow.py
+# 6. API contract: docs/openapi.yaml (GENERATED from the handlers' pydantic models;
+#    view at editor.swagger.io). Regenerate after any models/route change:
+backend\.venv\Scripts\python.exe scripts\generate_openapi.py
 ```
 
 Note: the local scripts pin a dummy AWS identity (`AWS_ACCESS_KEY_ID=local`, region `ap-northeast-1`).

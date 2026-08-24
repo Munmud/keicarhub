@@ -16,6 +16,7 @@ Kei-car marketplace: React SPA → HTTP API → Lambda (Python) → DynamoDB + S
 - `powershell scripts/create-local-table.ps1` — create the local table + media bucket (matches template)
 - `powershell scripts/start-local-api.ps1` — sam build (Docker) + sam local API on :3000 (sets the dummy AWS identity that matches the table script)
 - `cd backend && .venv\Scripts\python -m pytest` — pytest suite (needs `docker compose up -d`: db-layer tests + table parity check run against DynamoDB Local on a dedicated `keicarhub-test-main` table)
+- `backend\.venv\Scripts\python.exe scripts\generate_openapi.py` — regenerate `docs/openapi.yaml` after any models/route change (then run pytest — spec freshness is enforced)
 - `cd frontend && npm test` — Vitest · `npm run dev` — Vite dev server :5173
 - `backend\.venv\Scripts\python.exe scripts\verify-local-loop.py` — full local-loop check (Step 12)
 
@@ -25,3 +26,4 @@ Kei-car marketplace: React SPA → HTTP API → Lambda (Python) → DynamoDB + S
 3. **Auction/sourcing terms are internal-only** (auction site, lot number, bid, won/lost): allowed in internal APIs/DB/admin UI only — never in public APIs or customer-facing UI. Customers see only **In Stock** / **Pre-Order**. Enforced by automated test from Step 74.
 4. **Prod parity** — `infra/template.yaml` deploys as-is in Phase 2; the only local/prod differences are documented ADRs in `docs/decisions/`.
 5. Current deliberate local/prod difference: local mock JWT issuer — see `docs/decisions/local-auth.md`.
+6. **API contracts are generated, not hand-maintained** — every contract-tested endpoint gets a colocated pydantic `models.py` (import-light: pydantic + pure db modules only); `docs/openapi.yaml` is regenerated via `scripts/generate_openapi.py` and enforced by `backend/tests/test_openapi.py` (spec freshness + template↔spec route parity). Spec file only — no swagger page; view at editor.swagger.io (`docs/decisions/api-contracts-pydantic-openapi.md`).
