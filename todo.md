@@ -161,7 +161,7 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 
 ### Step 32 — Implement `POST /admin/listings`
 `[ ]` Create a listing including internal sourcing fields (auction site, lot number, bid deadline, target bid amount, sourcing notes).
-**Notes:**
+**Notes:** `model` must be a canonical catalog value (`docs/study/vehicle-catalog.md`) and `vehicle_class` is derived from it — the db layer already enforces both (rejects unknown models; re-derives on every write).
 
 ### Step 33 — Implement `PUT /admin/listings/{id}`
 `[ ]` Update an existing listing, public or internal fields.
@@ -290,7 +290,7 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 
 ### Step 58 — Build filtering/search UI
 `[ ]` Filter by Model and Listing Type.
-**Notes:**
+**Notes:** Model filter uses canonical catalog names; consider also exposing `vehicle_class` (KEI/SUV/MPV) as a facet — the field is already public.
 
 ### Step 59 — Build customer signup/login pages
 `[ ]` Connect to the auth endpoints from Section C.
@@ -342,11 +342,11 @@ Mark each step's status and add a one-line note. Steps are atomic — small enou
 
 ### Step 69 — Seed In Stock demo listings
 `[ ]` Create 5 demo In Stock listings with placeholder photos and pricing.
-**Notes:**
+**Notes:** Sample data is all Pre-Order, so fabricate these; keep `model` within the canonical catalog.
 
 ### Step 70 — Seed Pre-Order demo listings
 `[ ]` Create 10-15 demo Pre-Order listings with condition grades and sample condition reports.
-**Notes:**
+**Notes:** Seed from `docs/study/sample-data.json` (L1-L13) with corrected spellings — "Daihatsu Tanto Exe" (not "Exse"), "Daihatsu Mira e:S" (capital S); skip or supplement L8 (illegible printed-sheet placeholder).
 
 ### Step 71 — Seed demo accounts
 `[ ]` Create one demo staff account and one demo customer account.

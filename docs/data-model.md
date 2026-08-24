@@ -1,14 +1,14 @@
 # Data Model — DynamoDB Single-Table Design (Section B)
 
-> Canonical schema for todo.md **Steps 13-20**. Grounded in the staff study notes (`tmp/study.md`) and the sample data (`tmp/sample-data.json`); it supersedes the AI draft at `tmp/data-model.md` (kept for reference only).
+> Canonical schema for todo.md **Steps 13-20**. Grounded in the staff study notes (`docs/study/study.md`) and the sample data (`docs/study/sample-data.json`); it supersedes the AI draft at `docs/study/data-model.md` (kept for reference only).
 >
-> The physical schema is defined once in code — `backend/layers/db/nodejs/node_modules/db/schema.js` — mirrored by `infra/template.yaml` (`MainTable`) and held in sync by an automated parity test (`backend/layers/db/tests/parity-with-template.test.js`). `scripts/create-local-table.mjs` creates the DynamoDB Local table from that same module, so template, local table, and test table can never drift apart.
+> The physical schema is defined once in code — `backend/layers/db/python/db/schema.py` — mirrored by `infra/template.yaml` (`MainTable`) and held in sync by an automated parity test (`backend/layers/db/tests/test_parity_with_template.py`). `scripts/create-local-table.py` creates the DynamoDB Local table from that same module, so template, local table, and test table can never drift apart.
 
 ## 1. Principles
 
-1. **One physical table per stage**: `keicarhub-${Stage}-main` (local dev: `keicarhub-local-main`, Jest: `keicarhub-test-main`, prod: `keicarhub-prod-main`).
+1. **One physical table per stage**: `keicarhub-${Stage}-main` (local dev: `keicarhub-local-main`, pytest: `keicarhub-test-main`, prod: `keicarhub-prod-main`).
 2. **Lowercase attribute names, always.** `pk`, `sk`, `gsi1pk` … `gsi3sk`. DynamoDB attribute names are case-sensitive; mixing `PK` and `pk` would silently create *two* attributes and break queries. This is locked in — no exceptions anywhere in the codebase.
-3. **Public and internal data share one item.** Every staff-only attribute name starts with `internal_`. Public API responses are produced by exactly one generic serializer (`db/serialize.js`) that strips all `internal_*` keys plus storage keys (`pk`/`sk`/`gsi*`). todo.md Step 31's automated "no auction leakage" test targets that single code path — adding a new internal field is automatically covered.
+3. **Public and internal data share one item.** Every staff-only attribute name starts with `internal_`. Public API responses are produced by exactly one generic serializer (`db/serialize.py`) that strips all `internal_*` keys plus storage keys (`pk`/`sk`/`gsi*`). todo.md Step 31's automated "no auction leakage" test targets that single code path — adding a new internal field is automatically covered.
 4. **Money**: integer yen as `Number`, field suffix `_yen`. **Time**: ISO 8601 UTC strings (`2026-08-23T09:00:00Z`).
 5. **Item collections instead of joins**: child records share the parent's `pk` with a distinct `sk` prefix (`STATUSEVENT#…`, `PAYMENT#…`), so one Query returns an order together with its full status history and payment records.
 
@@ -36,7 +36,8 @@ Three GSIs, attribute names **shared across entity types** (classic single-table
 | Attribute | Type | Example (from `sample-data.json` L1) | Notes |
 |---|---|---|---|
 | `listing_id` | String | `l1` | UUID when generated |
-| `model` | String | `"Daihatsu Mira Cocoa"` | |
+| `model` | String | `"Daihatsu Mira Cocoa"` | MUST be a canonical value from the client-approved 28-model catalog (`docs/study/vehicle-catalog.md`) — validated by `db/catalog.py`, never free text |
+| `vehicle_class` | String (enum) | `"KEI"` | `KEI` \| `COMPACT` \| `SUV` \| `MPV` — **derived from `model`** by `db/catalog.py` on every create/update; staff never supplies it. 5 catalog models are non-kei: Coo/Mebius/Thor → `MPV`, Terios/Rocky → `SUV` |
 | `chassis_code` | String | `"L675S-0095267"` | |
 | `grade` | String | `"ココアXスペシャル"` | Japanese trim name as-is |
 | `year` | String | `"2012-02"` | Manufacture month |
@@ -51,13 +52,13 @@ Three GSIs, attribute names **shared across entity types** (classic single-table
 | `seats` | Number\|null | `4` | |
 | `equipment` | List\<String\> | `["airbag", "power steering", …]` | Normalized tags, never raw auction icon codes |
 | `listing_type` | String (enum) | `"PRE_ORDER"` | `IN_STOCK` \| `PRE_ORDER` — the only listing-type values a customer ever sees |
-| `estimated_total_price_yen` | Number | `124202` | Rough Estimate formula (study.md §7) |
+| `estimated_total_price_yen` | Number | `124202` | Rough Estimate formula (study.md §7); staff transcribe the figure from i-Auc — note the automobile-tax line is a flat deposit only for kei cars, so non-kei estimates differ |
 | `photos` | List\<String\> | S3 object keys | Gallery |
 | `condition_report_image` | String\|null | S3 object key | Customer-facing name for the auction-sheet scan — never called "auction sheet" publicly |
 | `status` | String (enum) | `"ACTIVE"` | `ACTIVE` \| `ARCHIVED` (soft delete) |
 | `created_at` / `updated_at` | String (ISO 8601) | | |
 
-### Internal fields (staff-only — stripped by `db/serialize.js` before any public response)
+### Internal fields (staff-only — stripped by `db/serialize.py` before any public response)
 
 | Attribute | Type | Example (L1) | Notes |
 |---|---|---|---|
@@ -179,7 +180,7 @@ Written **in the same `TransactWriteItems` call** as the order update — the cu
 | `webhook_ref` | String\|null | Raw webhook event id (idempotency/debug) |
 | `created_at` | String (ISO 8601) | |
 
-No GSI needed (always reached via the order's item collection). Key builders already exist in `db/keys.js`; the CRUD module arrives with the Komoju integration — no schema change required later.
+No GSI needed (always reached via the order's item collection). Key builders already exist in `db/keys.py`; the CRUD module arrives with the Komoju integration — no schema change required later.
 
 ## 8. Access-pattern summary (maps 1:1 to todo.md API steps)
 
@@ -206,6 +207,7 @@ Listing item (abridged; keys lowercase per principle 2):
   "sk": "METADATA",
   "listing_id": "l1",
   "model": "Daihatsu Mira Cocoa",
+  "vehicle_class": "KEI",
   "chassis_code": "L675S-0095267",
   "grade": "ココアXスペシャル",
   "year": "2012-02",
@@ -297,9 +299,9 @@ Its initial status event:
 
 ## 10. Implementation notes
 
-- **One serializer, one leak test.** `db/serialize.js` (`toPublic`) is the only path that produces public shapes; todo.md Step 31 asserts against it plus real endpoint responses. Never hand-copy field lists into handlers.
+- **One serializer, one leak test.** `db/serialize.py` (`to_public`) is the only path that produces public shapes; todo.md Step 31 asserts against it plus real endpoint responses. Never hand-copy field lists into handlers.
 - **`internal_sourcing_status` (listing) ≠ `internal_status` (order).** A listing can be sourced before any customer deposits on it; the two lifecycles are related but not identical.
 - **Keep `internal_sourcing_notes` unstructured.** Source sites differ in shape (study.md §6a found Gulliver's panel-by-panel format); forcing structure would lose data.
 - **Transactions for state + history.** `TransactWriteItems` wherever an order and its STATUSEVENT (or a conditional check) are written together — never two separate calls.
-- **Casing is locked.** All storage attributes lowercase (principle 2). The parity test plus `db/keys.js` make a mixed-case key nearly impossible to introduce silently.
-- **Jest uses its own table** (`keicarhub-test-main`), recreated per run by `globalSetup` — never the dev table, so `npm test` can never destroy local data.
+- **Casing is locked.** All storage attributes lowercase (principle 2). The parity test plus `db/keys.py` make a mixed-case key nearly impossible to introduce silently.
+- **pytest uses its own table** (`keicarhub-test-main`), recreated per run by the db-layer conftest — never the dev table, so the suite can never destroy local data.

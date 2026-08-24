@@ -126,3 +126,30 @@ def test_archive_listing_soft_deletes_and_hides_from_public_lists(table):
     rows = listings.list_listings(table, listing_type="PRE_ORDER")
     assert all(r["listing_id"] != "l-arch2" for r in rows)
     assert listings.get_listing(table, "l-arch2") is not None  # still gettable
+
+
+# --- vehicle catalog integration (docs/study/vehicle-catalog.md) ---
+
+def test_create_listing_derives_vehicle_class_from_model(table):
+    item = listings.create_listing(table, base(model="Daihatsu Rocky"))
+    assert item["vehicle_class"] == "SUV"  # Rocky is one of the 5 non-kei models
+    pub = listings.get_listing(table, item["listing_id"])
+    assert pub["vehicle_class"] == "SUV"  # public field via the generic serializer
+
+
+def test_create_listing_rejects_models_outside_the_catalog(table):
+    with pytest.raises(ValidationError, match="catalog"):
+        listings.create_listing(table, base(model="Toyota Prius"))
+
+
+def test_update_listing_model_change_rederives_vehicle_class(table):
+    item = listings.create_listing(table, base(listing_id="l-vc", model="Daihatsu Tanto"))
+    updated = listings.update_listing(table, "l-vc", {"model": "Daihatsu Thor"})
+    assert updated["vehicle_class"] == "MPV"
+    assert updated["gsi2pk"] == "MODEL#Daihatsu Thor"  # model filter key rebuilt too
+
+
+def test_update_listing_ignores_staff_supplied_vehicle_class(table):
+    listings.create_listing(table, base(listing_id="l-vc2"))
+    updated = listings.update_listing(table, "l-vc2", {"vehicle_class": "SUV"})
+    assert updated["vehicle_class"] == "KEI"  # always derived from model, never hand-set

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from . import keys
+from . import catalog, keys
 from .errors import NotFoundError, ValidationError
 from .serialize import to_public
 
@@ -18,6 +18,7 @@ LISTING_STATUSES = ["ACTIVE", "ARCHIVED"]
 REQUIRED_FIELDS = ["model", "listing_type", "estimated_total_price_yen"]
 
 # Public (customer-visible) fields an admin may create/patch by name.
+# vehicle_class is deliberately absent — it is always derived from the model.
 UPDATABLE_PUBLIC_FIELDS = [
     "model", "chassis_code", "grade", "year", "mileage_km", "condition_grade",
     "condition_grade_type", "exterior_grade", "interior_grade", "drive", "color_code",
@@ -37,6 +38,11 @@ def _build_item(data):
             raise ValidationError(f"missing required field: {field}")
     if data["listing_type"] not in LISTING_TYPES:
         raise ValidationError(f"listing_type must be one of: {' | '.join(LISTING_TYPES)}")
+    if not catalog.is_known_model(data["model"]):
+        raise ValidationError(
+            f"model '{data['model']}' is not in the canonical catalog "
+            "(docs/study/vehicle-catalog.md)"
+        )
     status = data.get("status") or "ACTIVE"
     if status not in LISTING_STATUSES:
         raise ValidationError(f"status must be one of: {' | '.join(LISTING_STATUSES)}")
@@ -46,6 +52,8 @@ def _build_item(data):
     return {
         **data,
         "listing_id": listing_id,
+        # derived from the model — a staff-supplied value never wins
+        "vehicle_class": catalog.vehicle_class_of(data["model"]),
         "status": status,
         "created_at": created_at,
         "updated_at": created_at,
@@ -102,6 +110,8 @@ def update_listing(table, listing_id, patch):
     item = {
         **merged,
         "updated_at": now_iso(),
+        # re-derived from the (possibly patched) model — patches of it are ignored
+        "vehicle_class": catalog.vehicle_class_of(merged["model"]),
         **keys.listing_keys(listing_id),
         **keys.listing_gsi1(merged["listing_type"], merged["status"], merged["created_at"]),
         **keys.listing_gsi2(merged["model"], listing_id),
